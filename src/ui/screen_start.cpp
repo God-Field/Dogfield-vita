@@ -56,7 +56,7 @@ void App::drawHome() {
         const bool isOn = official == isOfficial;
         const Rect box{official ? left : left + w / 2 + 5, 270, w / 2 - 5, 60};
         Kit::Look choice{isOn ? ui_.theme.brand : ui_.theme.mint, isOn ? ui_.theme.mint : ui_.theme.brand, 21, 16};
-        choice.edge = 2, choice.edgeColor = ui_.theme.brand;
+        choice.edge = 2, choice.edgeColor = ui_.theme.brand, choice.padding = 6;
         if (!kit_.button(official ? "official" : "custom", box, own(official ? "official" : "custom"), choice)) continue;
         if (isOn && official) continue;
         if (official) later([this] { setServer("official"); });
