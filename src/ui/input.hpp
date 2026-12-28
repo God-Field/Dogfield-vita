@@ -18,27 +18,28 @@ struct InputState {
     uint32_t up = 0;
     uint32_t repeats = 0; // like down, and again and again while a button is held
 
-    // The front screen, in pixels of 960x544
+    // The front screen, in pixels of 960x544. The place stays that of the last touch.
     bool touchDown = false, touchHeld = false, touchUp = false;
     float touchX = 0.0f, touchY = 0.0f;
-    float lastTouchX = 0.0f, lastTouchY = 0.0f;
-    float dragDy = 0.0f;
 
     // Sticks from -1 to 1, and 0 near the middle
     float leftX = 0.0f, leftY = 0.0f, rightX = 0.0f, rightY = 0.0f;
 
     void init();
     void update(float dtMs);
-    bool tapped(float x, float y, float w, float h) const;
     bool pressed(uint32_t key) const { return (down & key) != 0; }
     bool repeated(uint32_t key) const { return (repeats & key) != 0; }
 
+    /** On Japanese consoles. */
+    bool isCircleConfirm = false;
+
 private:
-    bool isCircleConfirm_ = false;
     float untilRepeatMs_ = 0.0f;
+    /** Finds what changed since the last frame. */
+    void apply(uint32_t keys, bool isTouched, float x, float y, float dtMs);
 };
 
-/** The Vita's keyboard. It lies over the game while the frames go on, so it is asked again in each. */
+/** The Vita's keyboard; src/platform has it, and src/host has one for the PC. It lies over the game while the frames go on, so it is asked again in each. */
 class Keyboard {
 public:
     enum class Result { None, Open, Done, Cancelled };

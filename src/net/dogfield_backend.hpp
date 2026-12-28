@@ -31,6 +31,7 @@ public:
         std::string& outError) override;
 
     bool readMods(std::string& outText, long& outStatus, std::string& outError) override;
+    bool readReplay(const std::string& id, std::string& outText, std::string& outError) override;
 
     void watchDoc(
         const std::string& path,

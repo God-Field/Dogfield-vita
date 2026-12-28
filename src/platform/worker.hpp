@@ -3,6 +3,9 @@
 #include <cstddef>
 #include <functional>
 #include <pthread.h>
+#ifdef __vita__
+#include <psp2/kernel/threadmgr.h>
+#endif
 
 namespace gf {
 
@@ -14,8 +17,10 @@ public:
     Worker& operator=(const Worker&) = delete;
     ~Worker() { join(); }
 
-    bool start(std::function<void()> work, size_t stackBytes = 256 * 1024) {
+    enum class Priority { Low, High };
+    bool start(std::function<void()> work, size_t stackBytes = 256 * 1024, Priority priority = Priority::Low) {
         join();
+        priority_ = priority;
         work_ = std::move(work);
         pthread_attr_t attributes;
         pthread_attr_init(&attributes);
@@ -32,11 +37,19 @@ public:
 
 private:
     static void* run(void* self) {
-        static_cast<Worker*>(self)->work_();
+        auto* worker = static_cast<Worker*>(self);
+#ifdef __vita__
+        // The first core belongs to the pages. Whatever else goes on must not hold up a frame.
+        const SceUID id = sceKernelGetThreadId();
+        sceKernelChangeThreadCpuAffinityMask(id, SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2);
+        sceKernelChangeThreadPriority(id, worker->priority_ == Priority::High ? 0x10000100 - 32 : 0x10000100 + 16);
+#endif
+        worker->work_();
         return nullptr;
     }
 
     std::function<void()> work_;
+    Priority priority_ = Priority::Low;
     pthread_t thread_{};
     bool isStarted_ = false;
 };

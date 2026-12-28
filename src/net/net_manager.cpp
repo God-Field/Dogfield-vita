@@ -27,6 +27,7 @@ void NetManager::shutdown() {
     if (!running_.load()) return;
     stopAllWatches();
     stopWatch(MOD_LIST);
+    stopReplay();
     joinStopped(true);
     {
         std::lock_guard<std::mutex> lock(queueLock_);
@@ -39,6 +40,7 @@ void NetManager::shutdown() {
 void NetManager::rebuildBackend() {
     stopAllWatches();
     stopWatch(MOD_LIST); // of the former server
+    stopReplay();
     std::lock_guard<std::mutex> lock(backendLock_);
     if (config_.serverProfile == "official") {
         backend_ = std::make_shared<OfficialBackend>(config_, accounts_);
@@ -107,6 +109,10 @@ void NetManager::loadMods() {
     startThread(MOD_LIST, "mods.json", &NetManager::loadModList);
 }
 
+void NetManager::loadReplay(const std::string& id) {
+    startThread(REPLAY, id, &NetManager::loadRecording);
+}
+
 void NetManager::startThread(int slot, const std::string& path, void (NetManager::*work)(Watch&)) {
     stopWatch(slot);
     if (!backend_) return;
@@ -128,7 +134,7 @@ void NetManager::startThread(int slot, const std::string& path, void (NetManager
 
 /** Waiting for the thread here would freeze the screens for up to a second. */
 void NetManager::stopWatch(int slot) {
-    if (slot < 0 || slot > MOD_LIST) return;
+    if (slot < 0 || slot > REPLAY) return;
     joinStopped(false);
     if (!watches_[slot]) return;
     std::unique_lock<std::mutex> lock(queueLock_);
@@ -231,6 +237,26 @@ void NetManager::runWatch(Watch& watch) {
         &watch.stopFlag,
         [&](const nlohmann::json& doc) { report(NetEventType::WatchSnapshot, doc); },
         [&]() { report(NetEventType::WatchReconnected, nullptr); });
+}
+
+void NetManager::loadRecording(Watch& watch) {
+    NetEvent ev;
+    ev.type = NetEventType::ReplayLoaded;
+    ev.watchSlot = watch.index;
+    ev.actionOrPath = watch.path;
+    std::string content;
+    if (!watch.backend->readReplay(watch.path, content, ev.error)) {
+        ev.error = "loadFailed";
+    } else if (!watch.stopFlag.load()) {
+        try {
+            ev.recording = Recording::read(std::move(content), ev.error);
+        } catch (const std::exception&) {
+            ev.error = "damaged";
+        }
+    }
+    ev.ok = ev.recording != nullptr;
+    std::lock_guard<std::mutex> lock(queueLock_);
+    if (!watch.stopFlag.load()) eventQueue_.push_back(std::move(ev));
 }
 
 void NetManager::loadModList(Watch& watch) {

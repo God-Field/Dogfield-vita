@@ -1,8 +1,14 @@
 #include "http_client.hpp"
 #include <atomic>
+#include <chrono>
+#include <cstdlib>
 #include <mutex>
 #include <sys/select.h>
 #include <curl/curl.h>
+#include <openssl/err.h>
+#include <openssl/pem.h>
+#include <openssl/ssl.h>
+#include "net/read_file.hpp"
 #include "platform/paths.hpp"
 
 namespace gf {
@@ -72,19 +78,87 @@ std::string HttpClient::urlEncode(const std::string& value) {
     return out;
 }
 
+static int64_t ownTimeMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+static std::atomic<int64_t> serverAheadMs{0};
+static std::atomic<bool> isServerTimeKnown{false};
+
+int64_t HttpClient::serverTimeMs() {
+    return isServerTimeKnown ? ownTimeMs() + serverAheadMs : 0;
+}
+
+static size_t readHeader(char* text, size_t size, size_t count, void*) {
+    const std::string line(text, size * count);
+    if (line.size() < 6 || (line[0] != 'D' && line[0] != 'd') || line.compare(1, 4, "ate:") != 0) return line.size();
+    const time_t date = curl_getdate(line.c_str() + 5, nullptr);
+    if (date <= 0) return line.size();
+    // It has whole seconds. The estimate stays unless it is wrong, so that countdowns do not jump.
+    const int64_t ahead = static_cast<int64_t>(date) * 1000 + 500 - ownTimeMs(), known = serverAheadMs;
+    if (!isServerTimeKnown || std::llabs(ahead - known) > 1500) serverAheadMs = ahead;
+    isServerTimeKnown = true;
+    return line.size();
+}
+
+/** More than this would not leave enough memory for the game. */
+static constexpr size_t MOST_BYTES = 24 * 1024 * 1024;
+
 static size_t writeToString(void* ptr, size_t size, size_t nmemb, void* userdata) {
     auto* str = static_cast<std::string*>(userdata);
     size_t bytes = size * nmemb;
+    if (str->size() + bytes > MOST_BYTES) return 0;
     str->append(static_cast<const char*>(ptr), bytes);
     return bytes;
 }
 
-static void configureTls(CURL* curl, const std::string& url) {
-    if (url.rfind("https://", 0) == 0) {
-        curl_easy_setopt(curl, CURLOPT_CAINFO, GODFIELD_ASSETS "cacert.pem");
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+/**
+ * Whom to trust, for all connections together. OpenSSL reading the file by itself for each of them took long, and failed on a
+ * real console: "error adding trust anchors".
+ */
+struct Trust {
+    X509_STORE* store = X509_STORE_new();
+    int count = 0;
+    std::string problem;
+
+    Trust() {
+        const std::string text = readFile(GODFIELD_ASSETS "cacert.pem");
+        if (text.empty()) problem = "cacert.pem cannot be read";
+        BIO* all = BIO_new_mem_buf(text.data(), static_cast<int>(text.size()));
+        if (!store || !all) problem = "no memory for the certificates";
+        else while (X509* one = PEM_read_bio_X509(all, nullptr, nullptr, nullptr)) {
+            count += X509_STORE_add_cert(store, one);
+            X509_free(one);
+        }
+        if (!count && problem.empty()) {
+            char reason[160];
+            ERR_error_string_n(ERR_peek_last_error(), reason, sizeof reason);
+            problem = "cacert.pem: " + std::string(reason);
+        }
+        ERR_clear_error(); // the end of the file counts as one
+        BIO_free(all);
     }
+    static const Trust& get() {
+        static const Trust all;
+        return all;
+    }
+};
+
+static CURLcode useTrust(CURL*, void* context, void*) {
+    X509_STORE* store = Trust::get().store;
+    X509_STORE_up_ref(store);
+    SSL_CTX_set_cert_store(static_cast<SSL_CTX*>(context), store);
+    return CURLE_OK;
+}
+
+/** Returns what is wrong, or nothing. */
+static std::string configureTls(CURL* curl, const std::string& url) {
+    if (url.rfind("https://", 0) != 0) return "";
+    curl_easy_setopt(curl, CURLOPT_CAINFO, nullptr);
+    curl_easy_setopt(curl, CURLOPT_CAPATH, nullptr);
+    curl_easy_setopt(curl, CURLOPT_SSL_CTX_FUNCTION, useTrust);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+    return Trust::get().problem;
 }
 
 HttpResponse HttpClient::request(
@@ -108,7 +182,7 @@ HttpResponse HttpClient::request(
     curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, timeoutMs);
     curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
     curl_easy_setopt(curl, CURLOPT_ACCEPT_ENCODING, "");
-    configureTls(curl, url);
+    const std::string distrust = configureTls(curl, url);
     // Dogfield's server closes a connection after 5 quiet seconds.
     curl_easy_setopt(curl, CURLOPT_MAXAGE_CONN, url.rfind("https://", 0) == 0 ? 100L : 4L);
 
@@ -137,6 +211,7 @@ HttpResponse HttpClient::request(
 
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, writeToString);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &resp.body);
+    curl_easy_setopt(curl, CURLOPT_HEADERFUNCTION, readHeader);
 
     char reason[CURL_ERROR_SIZE] = "";
     curl_easy_setopt(curl, CURLOPT_ERRORBUFFER, reason);
@@ -150,7 +225,7 @@ HttpResponse HttpClient::request(
         res = curl_easy_perform(curl);
     }
     if (res != CURLE_OK) {
-        resp.error = reason[0] ? reason : curl_easy_strerror(res);
+        resp.error = !distrust.empty() ? distrust : reason[0] ? reason : curl_easy_strerror(res);
     }
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &resp.statusCode);
     long sentBytes = 0;

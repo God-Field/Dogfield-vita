@@ -2,7 +2,9 @@
 
 A native client for [Dogfield](https://github.com/God-Field/Dogfield) and God Field, in C++20 with vita2d. It shares its rules, network code and tests with `Godfield-3ds`.
 
-**State:** everything below the interface works. The app shows one test screen, not yet the game. [docs/PORTING.md](docs/PORTING.md) has what is left and in which order.
+The whole game is here: Training, Hidden Melee, Royal Duel, chat, the Bible, settings and credits, in the look of the desktop web client on the full width of the screen. It plays on the official server and on any Dogfield server. With a server that has the mods, Open Melee, Tournament, Replays, the choice of mods and the cards they add appear as well, and nowhere else.
+
+It was tested on the PC and in Vita3K, but not on a console yet, and not on the official server.
 
 ## Start
 
@@ -11,7 +13,7 @@ On Linux (x86-64) or WSL, without root:
 ```sh
 scripts/setup.sh      # once: compilers, VitaSDK, libraries, Dogfield (about 3 GB in ~/.local/share/godfield-vita)
 scripts/build.sh      # makes build/vita/godfield-vita.vpk
-scripts/test.sh       # tests the core on the PC, also against a real server
+scripts/test.sh       # tests the game on the PC against real servers, by buttons and by touch (add "core" for the quick part)
 scripts/emulator.sh   # runs the build in Vita3K
 ```
 
@@ -23,12 +25,28 @@ scripts/emulator.sh   # runs the build in Vita3K
 It needs [HENkaku or h-encore](https://vita.hacks.guide).
 
 1. Copy `build/vita/godfield-vita.vpk` over with VitaShell and install it.
-2. Run `scripts/server.sh` on the PC. In the app press Square, enter `http://<address of the PC>:8787`, and it connects.
+2. Run `scripts/server.sh` on the PC. In the app choose Custom Server and enter `http://<address of the PC>:8787`.
 3. For later builds, install the [vitacompanion](https://github.com/devnoname120/vitacompanion) plugin. `scripts/deploy.sh <address of the Vita>` then sends the new program and starts it, and `--all` sends the assets too.
 
 With WSL the Vita only reaches the server when WSL uses mirrored networking or Windows forwards port 8787.
 
 Settings, accounts and `log.txt` are in `ux0:data/godfield-vita/`.
+
+## Buttons
+
+Everything can also be touched. The upper bar shows what the buttons do at the moment.
+
+| Button | |
+| --- | --- |
+| Pad or left stick | Moves the focus. A focused card shows what it does |
+| Cross / Circle | Press / back (the other way round where the console is set so) |
+| Start | The main button of the page |
+| Select | The Bible, where L and R turn the pages |
+| Triangle, Square | In a battle: play the chosen cards, take them back. In a lobby Triangle writes a message |
+| L, R | In a battle: the target. In a replay: one turn back or on, with Triangle for pause and Square for the speed |
+| Right stick | Scrolls |
+
+Saved replays are in `ux0:data/godfield-vita/replays/`. Files copied there can be opened from the list of replays.
 
 ## Layout
 
@@ -36,7 +54,12 @@ Settings, accounts and `log.txt` are in `ux0:data/godfield-vita/`.
 | --- | --- |
 | `src/game` | Rules, cards, texts and battles. No Vita headers |
 | `src/net` | Servers, requests, live updates, settings. No Vita headers |
-| `src/platform` | Threads, paths, network start, log |
-| `src/gfx`, `src/audio`, `src/ui` | Drawing, sound mixer, buttons, touch, keyboard, screens |
+| `src/ui` | Pages, focus, touch. `battle_view` is the battle, `shell` the bars |
+| `src/gfx`, `src/audio` | Drawing and sound mixer. No Vita headers |
+| `src/platform` | What only the Vita has: GPU, sound output, buttons, keyboard, power |
+| `src/host` | The same for the PC: draws into PNG files and obeys commands, for the tests |
+| `tests/ui` | `scenarios.py` plays whole battles, `compare.py` puts pictures beside those of the web client |
 | `tools/build_assets.py` | Turns Dogfield's files into `assets/` and `sce_sys/` |
 | `vendor/Dogfield` | The original, at the commit named in `scripts/setup.sh` |
+
+The fonts are DejaVu Sans (Bitstream Vera licence) and Noto Sans CJK (SIL Open Font License).

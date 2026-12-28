@@ -10,27 +10,26 @@ The port started from `Godfield-3ds` and has its `src/game`, `src/net` and `test
 | Servers, live updates | `src/net` | The same, with standard threads instead of those of libctru |
 | Settings and accounts | `src/net/config`, `save_file` | The same, in `ux0:data/godfield-vita/` |
 | Pictures | 64x64 cards, atlases of tex3ds | Original sizes (80x80 cards, 300x300 guardians), PNG sheets |
-| Drawing | `painter`, `assets` on citro2d | `src/gfx/painter` on vita2d: sprites, rounded boxes, one line of text |
+| Drawing | `painter`, `assets` on citro2d | `src/gfx/canvas`: transforms, clips, boxes, outlined and coloured text. One backend on vita2d, one for the PC |
 | Sound | `ndsp` | `src/audio`: 16 voices at 48 kHz |
 | Input | `src/ui/input` | Buttons, sticks, touch, the Vita's keyboard |
+| Pages | `src/ui/screen_*`, two screens | Written anew after `vendor/Dogfield/modern/src` |
+| Mods | — | Open Melee, Tournament, Replays, the choice of mods, added cards |
 
-## Left, in this order
+## The pages
 
-1. **Painter:** bring over `paragraph` (several lines, colours), `framed`, `plate`, halo and `setAlpha` from the 3DS `src/gfx/painter.cpp`. The screens need them.
-2. **App:** `src/ui/app.cpp` holds the state between the screens. Only its input and frame parts are of the 3DS. It replaces `src/ui/bringup.cpp`.
-3. **Menus:** `screen_home_menu`, `screen_settings`, `screen_rooms`, `screen_lobby`.
-4. **Battle:** `screen_battle_top` and `screen_battle_bottom` become one screen. This is the real design work, see below.
-5. **Pictures of mods:** `src/gfx/pictures.cpp` and `image_decode.cpp` load the cards that a server adds. `testImages` in the 3DS tests goes with them.
-6. **Bible:** `screen_bible`, with its turning cards. vita2d has `vita2d_draw_array_textured` for the corners of a tilted card.
-7. **Console:** reconnect after sleep (`NetManager::restartWatches`, from a `scePowerRegisterCallback`), and keep the console awake during a battle (`sceKernelPowerTick`).
+They use the pixels and colours of the desktop web client: 1080x660 with bars of 30 above and below. Here the page is as high as there, and 1270 wide instead of 1080 (`STAGE_W`). What stands in the middle keeps its place (`SIDE`), and the rest shares the room: a wider board, longer names, 11 cards in a row of the hand instead of 9, 11 pictures in a row of the Bible.
 
-## One screen instead of two
+- Text is as small as on the web. That was chosen over larger text.
+- Everything that can be pressed goes through `Ui::area` or `Ui::button`, and so gets the focus of the buttons too.
+- Drawing and updating are one step. What replaces the page waits for its end with `later`, so a lambda given to it must hold copies and no references.
+- Mod features depend on `mods_`, the answer of the server. The official server and one without mods leave it empty.
 
-The 3DS has 400x240 above 320x240. The Vita has 960x544, 5 inches wide, with touch on all of it. The original web client already fits a battle on one wide screen, so `vendor/Dogfield/modern/src` is a better guide for the layout than the 3DS screens. The 3DS code is the guide for behaviour: focus, buttons, motion.
+## Left
 
-- Do not scale the 3DS screens up. Their sizes are in pixels of a smaller, coarser screen.
-- Text under 18 pixels is hard to read, and things to touch need about 60 pixels.
-- The stereo depth and `StereoRenderer` go away.
+- A real console: speed, memory, touch, the keyboard, sound, sleep.
+- The official server from the Vita. Signing in there makes an anonymous account.
+- Changes to pages that mods make with their own code (`client.tsx`) only exist for Open Melee, Tournament and Replays. Other mods work as far as the server carries them: cards, curses, guardians, rules and settings.
 
 ## To know
 
@@ -40,11 +39,15 @@ The 3DS has 400x240 above 320x240. The Vita has 960x544, 5 inches wide, with tou
 - `src/platform/inet_pton.cpp` must stay: without it curl leaves the server's name out of the TLS greeting, and HTTPS fails with "handshake failure".
 - The clock of the console must be right, or HTTPS refuses every certificate.
 - Vita3K prints "Unhandled SIGSEGV" when a new letter appears and goes on. The fault is in its own code, not at an address of the app.
-- The test screen only connects to a Dogfield server. `OfficialBackend` is built and shared with the 3DS, but nobody ran it on the Vita yet.
+- `GODFIELD_PC=build/asan/godfield_pc python tests/ui/scenarios.py NAME` runs a test with a build that checks memory.
+
+- `log.txt` has the frames of every 10 seconds: how many, how long each took without the wait for the screen, and on which page the slowest was.
+- The first core draws the pages. Everything on a `Worker` runs on the two others.
+- Never read with `FILE` or streams, which ask the card for a kilobyte at a time. OpenSSL also failed to read `cacert.pem` by itself on a real console, so `http_client.cpp` reads it once for all connections.
 
 ## Taking over changes from the 3DS
 
-`src/game` and `tests` are nearly the same in both, so most of a patch fits:
+`src/game`, `src/net` and `tests` are nearly the same in both, so most of a patch fits:
 
 ```sh
 git -C ../Godfield-3ds diff b286d1f HEAD -- src/game src/net 'tests/*.cpp' | sed 's#romfs/#assets/#g' | git apply --reject

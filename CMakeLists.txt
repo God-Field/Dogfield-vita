@@ -28,6 +28,7 @@ if(VITA)
 
     file(GLOB APP_SOURCES CONFIGURE_DEPENDS src/main.cpp src/audio/*.cpp src/gfx/*.cpp src/platform/*.cpp src/ui/*.cpp)
     add_executable(godfield ${APP_SOURCES})
+    target_include_directories(godfield SYSTEM PRIVATE "$ENV{VITASDK}/arm-vita-eabi/include/freetype2")
     target_compile_options(godfield PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
     target_link_libraries(godfield PRIVATE core vita2d freetype png jpeg z bz2 m
         -Wl,--wrap=inet_pton
@@ -49,14 +50,29 @@ if(VITA)
 else()
     find_package(Threads REQUIRED)
     find_package(CURL REQUIRED)
-    target_link_libraries(core PUBLIC CURL::libcurl Threads::Threads)
-    foreach(TEST core replay play net)
+    find_package(OpenSSL REQUIRED)
+    target_link_libraries(core PUBLIC CURL::libcurl OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
+
+    # The whole app, which draws into pictures and is played by commands. scripts/play.sh runs it.
+    find_package(Freetype REQUIRED)
+    find_library(PNG png16 REQUIRED) # CMake's own search also wants the headers of zlib
+    file(GLOB PC_SOURCES CONFIGURE_DEPENDS src/gfx/*.cpp src/ui/*.cpp src/host/*.cpp)
+    list(FILTER PC_SOURCES EXCLUDE REGEX "src/host/main.cpp$")
+    add_library(app STATIC ${PC_SOURCES})
+    target_link_libraries(app PUBLIC core Freetype::Freetype ${PNG})
+    target_compile_options(app PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+    target_precompile_headers(app PRIVATE third_party/json.hpp <functional> <string> <vector>)
+    add_executable(godfield_pc src/host/main.cpp)
+    target_link_libraries(godfield_pc PRIVATE app)
+
+    foreach(TEST core replay play net recording)
         add_executable(test_${TEST} tests/test_${TEST}.cpp)
-        target_link_libraries(test_${TEST} PRIVATE core)
+        target_link_libraries(test_${TEST} PRIVATE app)
         target_compile_options(test_${TEST} PRIVATE -UNDEBUG) # the tests are asserts
     endforeach()
     enable_testing()
     add_test(NAME core COMMAND test_core WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     add_test(NAME replay COMMAND test_replay tests/games/games.json WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    add_test(NAME recording COMMAND test_recording tests/games/games.json WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
     add_test(NAME net COMMAND scripts/test-net.sh $<TARGET_FILE:test_net> WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 endif()

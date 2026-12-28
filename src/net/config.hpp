@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include "json.hpp"
@@ -19,15 +20,19 @@ struct AppConfig {
     std::string language = "en";
     int volume = 80;
     bool muted = false;
-    float depth3d = 1.0f;
-    bool battleMotion = true; // cards fly and hits shake the board, which the original does not have
     std::string serverProfile = "official"; // "official" or "dogfield"
-    std::string dogfieldUrl = "http://192.168.1.100:8787";
+    std::string dogfieldUrl; // the address of a server of one's own
     std::string roomPassword;
     std::string browserValidationOverride;
     std::string lastMode;
     std::string lastRoomId;
     std::string lastServer; // that the room is on
+
+    int trainingPlayers = 0; // 0 for as few as the rules allow
+    std::optional<int> trainingTiebreak;
+    // What the player chose on servers with mods, by the address of the server
+    nlohmann::json trainingMods = nlohmann::json::object();
+    nlohmann::json menuModes = nlohmann::json::object(); // by mode, whether it is in the menu
 
     std::string activeServerKey() const {
         return serverProfile == "official" ? "official" : dogfieldUrl;

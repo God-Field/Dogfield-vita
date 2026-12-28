@@ -16,8 +16,6 @@ bool AppConfig::load(const std::string& path) {
         if (j.contains("language") && j["language"].is_string()) language = j["language"];
         if (j.contains("volume") && j["volume"].is_number_integer()) volume = j["volume"];
         if (j.contains("muted") && j["muted"].is_boolean()) muted = j["muted"];
-        if (j.contains("depth3d") && j["depth3d"].is_number()) depth3d = j["depth3d"];
-        if (j.contains("battleMotion") && j["battleMotion"].is_boolean()) battleMotion = j["battleMotion"];
         if (j.contains("serverProfile") && j["serverProfile"].is_string()) serverProfile = j["serverProfile"];
         if (j.contains("dogfieldUrl") && j["dogfieldUrl"].is_string()) dogfieldUrl = j["dogfieldUrl"];
         if (j.contains("roomPassword") && j["roomPassword"].is_string()) roomPassword = j["roomPassword"];
@@ -26,6 +24,10 @@ bool AppConfig::load(const std::string& path) {
         if (j.contains("lastMode") && j["lastMode"].is_string()) lastMode = j["lastMode"];
         if (j.contains("lastRoomId") && j["lastRoomId"].is_string()) lastRoomId = j["lastRoomId"];
         if (j.contains("lastServer") && j["lastServer"].is_string()) lastServer = j["lastServer"];
+        if (j.contains("trainingPlayers") && j["trainingPlayers"].is_number_integer()) trainingPlayers = j["trainingPlayers"];
+        if (j.contains("trainingTiebreak") && j["trainingTiebreak"].is_number_integer()) trainingTiebreak = j["trainingTiebreak"].get<int>();
+        if (j.contains("trainingMods") && j["trainingMods"].is_object()) trainingMods = j["trainingMods"];
+        if (j.contains("menuModes") && j["menuModes"].is_object()) menuModes = j["menuModes"];
         return true;
     } catch (...) {
         return false;
@@ -38,15 +40,17 @@ void AppConfig::save(const std::string& path) const {
         {"language", language},
         {"volume", volume},
         {"muted", muted},
-        {"depth3d", depth3d},
-        {"battleMotion", battleMotion},
         {"serverProfile", serverProfile},
         {"dogfieldUrl", dogfieldUrl},
         {"roomPassword", roomPassword},
         {"browserValidationOverride", browserValidationOverride},
         {"lastMode", lastMode},
         {"lastRoomId", lastRoomId},
-        {"lastServer", lastServer}
+        {"lastServer", lastServer},
+        {"trainingPlayers", trainingPlayers},
+        {"trainingTiebreak", trainingTiebreak ? nlohmann::json(*trainingTiebreak) : nlohmann::json()},
+        {"trainingMods", trainingMods},
+        {"menuModes", menuModes}
     };
     saveFile(path, j.dump(2));
 }

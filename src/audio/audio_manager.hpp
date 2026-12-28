@@ -35,9 +35,11 @@ private:
     Voice voices_[VOICES];
     int nextVoice_ = 0;
     std::unordered_map<std::string, std::vector<int16_t>> sounds_; // its elements never move
-    Worker thread_;
+    Worker thread_, loader_;
 
     void mix();
+    void loadAll();
+    const std::vector<int16_t>& load(const std::string& name);
 };
 
 } // namespace gf

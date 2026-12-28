@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
 Converts the art, sounds, fonts and texts of vendor/Dogfield/public into assets/ and the LiveArea pictures in sce_sys/.
-Everything keeps the size of the original: the Vita's screen is close to that of the web client.
+Pictures keep the size of the original and also come in half of it, for where the screen shows them small.
 Run it through scripts/build.sh, which has the tools (Pillow, fontTools, rsvg-convert, ffmpeg).
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -14,14 +15,14 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath, ImageOps
 
 ROOT = Path(__file__).resolve().parent.parent
 DOGFIELD = ROOT / "vendor" / "Dogfield"
 PUBLIC = DOGFIELD / "public"
 ASSETS = ROOT / "assets"
 SCE_SYS = ROOT / "sce_sys"
-SCREEN = (960, 544)
+STAGE = (960, 498)  # the page between the bars, on the screen of the Vita
 SHEET = 2048  # the GPU takes 4096, but smaller sheets load in smaller steps
 GAP = 2       # keeps a scaled sprite from picking up the colours of its neighbours
 
@@ -29,13 +30,19 @@ GAP = 2       # keeps a scaled sprite from picking up the colours of its neighbo
 ICONS = {
     "back": "BACK_ICON", "reference": "REFERENCE_ICON", "settings": "SETTINGS_ICON",
     "target": "TARGET_ARROW", "selection": "SELECTION_ICON", "miracles": "MIRACLES_ICON",
-    "swap": "SWAP_ARROW_ICON", "lock": "LOCK_ICON", "language": "LANGUAGE_ICON",
-    "ranking": "RANKING_ICON", "muted": "MUTED_ICON", "volume": "HIGH_VOLUME_ICON",
+    "swap": "SWAP_ARROW_ICON", "lock": "LOCK_ICON", "language": "LANGUAGE_ICON", "history": "HISTORY_ICON",
+    "ranking": "RANKING_ICON", "muted": "MUTED_ICON", "volume": "HIGH_VOLUME_ICON", "volume-low": "LOW_VOLUME_ICON",
     "close": "CLOSE_ICON", "send": "SEND_ICON", "chat-all": "ALL_CHAT_ICON",
     "chat-team": "TEAM_CHAT_ICON", "chat-hidden": "HIDDEN_CHAT_ICON", "users": "ROOM_USERS_ICON",
-    "team/circle": "CIRCLE_ICON", "team/triangle": "TRIANGLE_ICON", "team/square": "SQUARE_ICON",
+    "circle": "CIRCLE_ICON", "triangle": "TRIANGLE_ICON", "square": "SQUARE_ICON", "pentagon": "PENTAGON_ICON",
+    "hexagon": "HEXAGON_ICON", "star": "STAR_ICON", "cross": "CROSS_ICON",
 }
-ICON_SIZE = 48
+# Those that the Replays mod draws. The app has them itself, because a server only sends pictures.
+PLAYER_ICONS = {
+    "play": "M8 5v14l11-7z", "pause": "M6 19h4V5H6v14zm8-14v14h4V5h-4z", "previous": "M6 6h2v12H6zm3.5 6 8.5 6V6z",
+    "next": "m6 18 8.5-6L6 6v12zM16 6v12h2V6h-2z", "download": "M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z",
+}
+ICON_SIZE = 96
 
 
 def from_alpha(alpha: Image.Image) -> Image.Image:
@@ -43,6 +50,64 @@ def from_alpha(alpha: Image.Image) -> Image.Image:
     image = Image.new("RGBA", alpha.size, (255, 255, 255, 0))
     image.putalpha(alpha)
     return image
+
+
+def bleed(image: Image.Image) -> Image.Image:
+    """Clear pixels take the colour of those beside them, or scaling darkens the edges."""
+    alpha = image.getchannel("A")
+    if alpha.getextrema()[0] == 255:
+        return image
+    filled = image
+    for _ in range(3):
+        spread = filled.filter(ImageFilter.BoxBlur(1))  # of colours that already count only as much as they cover
+        weight = spread.getchannel("A")
+        colors = Image.merge("RGB", [ImageMath.lambda_eval(lambda args: args["convert"](args["c"] * 255 / args["max"](args["a"], 1), "L"), c=c, a=weight)
+                                     for c in premultiply(filled).filter(ImageFilter.BoxBlur(1)).split()[:3]])
+        result = colors.convert("RGBA")
+        result.putalpha(weight.point(lambda a: 255 if a else 0))
+        result.alpha_composite(filled)
+        opaque = filled.getchannel("A").point(lambda a: 255 if a else 0)
+        result.paste(filled.convert("RGB"), mask=opaque)
+        filled = result
+    filled.putalpha(alpha)
+    return filled
+
+
+def premultiply(image: Image.Image) -> Image.Image:
+    alpha = image.getchannel("A")
+    return Image.merge("RGBA", [ImageChops.multiply(channel, alpha) for channel in image.split()[:3]] + [alpha])
+
+
+def with_smaller(sprites: dict[str, Image.Image], steps: int = 1) -> dict[str, Image.Image]:
+    """Adds `<key>@2` with half the size, and so on: the GPU only looks at 4 pixels for each one that it draws."""
+    all_sizes = {}
+    for key, image in sprites.items():
+        all_sizes[key] = bleed(image)
+        for step in range(1, steps + 1):
+            size = tuple(max(1, round(side / 2 ** step)) for side in image.size)
+            small = premultiply(image).resize(size, Image.Resampling.BOX)
+            all_sizes[f"{key}@{2 ** step}"] = bleed(unpremultiply(small))
+    return all_sizes
+
+
+def unpremultiply(image: Image.Image) -> Image.Image:
+    *colors, alpha = image.split()
+    return Image.merge("RGBA", [ImageMath.lambda_eval(lambda args: args["convert"](args["min"](args["c"] * 255 / args["max"](args["a"], 1), 255), "L"), c=c, a=alpha)
+                                for c in colors] + [alpha])
+
+
+def in_colour(image: Image.Image, color: tuple[int, int, int]) -> Image.Image:
+    """The light of the picture with the hue of a colour, like `background-blend-mode: luminosity`."""
+    def light(c): return .3 * c[0] + .59 * c[1] + .11 * c[2]
+    def at(level: int) -> list[int]:
+        c = [value + level - light(color) for value in color]
+        l, low, high = light(c), min(c), max(c)
+        if low < 0: c = [l + (value - l) * l / (l - low) for value in c]
+        if high > 255: c = [l + (value - l) * (255 - l) / (high - l) for value in c]
+        return [min(255, max(0, round(value))) for value in c]
+    table = [at(level) for level in range(256)]
+    gray = image.convert("RGB").convert("L", (.3, .59, .11, 0))
+    return Image.merge("RGB", [gray.point([row[i] for row in table]) for i in range(3)])
 
 
 def pack(name: str, sprites: dict[str, Image.Image], manifest: dict):
@@ -66,30 +131,23 @@ def pack(name: str, sprites: dict[str, Image.Image], manifest: dict):
 
 def draw_icons(tmp: Path) -> dict[str, Image.Image]:
     source = (DOGFIELD / "src" / "ui" / "icons.ts").read_text(encoding="utf-8")
-    icons = {}
+    pictures = {key: f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="{path}"/></svg>' for key, path in PLAYER_ICONS.items()}
     for key, name in ICONS.items():
         match = re.search(rf"export const {name} = (\"(?:[^\"\\]|\\.)*\"|'[^']*')", source)
         if not match:
             raise SystemExit(f"icons.ts has no {name}")
         literal = match.group(1)
-        svg = json.loads(literal) if literal[0] == '"' else literal[1:-1]
+        pictures[key] = json.loads(literal) if literal[0] == '"' else literal[1:-1]
+    icons = {}
+    for key, svg in pictures.items():
         svg = re.sub(r' style="[^"]*"', "", svg).replace("currentColor", "#ffffff")
-        path, png = tmp / "icon.svg", tmp / "icon.png"
+        path = tmp / "icon.svg"
         path.write_text(svg, encoding="utf-8")
-        subprocess.run(["rsvg-convert", "-w", str(ICON_SIZE), "-h", str(ICON_SIZE), "-o", str(png), str(path)], check=True)
-        with Image.open(png) as image:
-            icons[f"icons/{key}"] = from_alpha(image.convert("RGBA").getchannel("A"))
-    # Teams 2 and 3 have the shapes of teams 1 and 4, turned.
-    icons["icons/target-left"] = ImageOps.mirror(icons["icons/target"])
-    icons["icons/team/triangle-down"] = icons["icons/team/triangle"].rotate(180)
-    big = Image.new("L", (ICON_SIZE * 8,) * 2)
-    m, r = ICON_SIZE * 4, ICON_SIZE * 4 * 0.98
-    ImageDraw.Draw(big).polygon([(m, m - r), (m + r, m), (m, m + r), (m - r, m)], fill=255)
-    icons["icons/team/diamond"] = from_alpha(big.resize((ICON_SIZE,) * 2, Image.Resampling.LANCZOS))
-    # A quarter of a circle, for rounded rectangles of any radius up to its size.
-    big = Image.new("L", (512, 512))
-    ImageDraw.Draw(big).ellipse([0, 0, 1023, 1023], fill=255)
-    icons["corner"] = from_alpha(big.resize((64, 64), Image.Resampling.BOX))
+        for step in range(4):
+            size, png = ICON_SIZE >> step, tmp / "icon.png"
+            subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size), "-o", str(png), str(path)], check=True)
+            with Image.open(png) as image:
+                icons[f"icons/{key}" + (f"@{2 ** step}" if step else "")] = from_alpha(image.convert("RGBA").getchannel("A"))
     return icons
 
 
@@ -104,35 +162,60 @@ def build_graphics():
             loaded = pool.map(lambda path: Image.open(path).convert("RGBA"), paths)
             return {path.relative_to(images).with_suffix("").as_posix(): image for path, image in zip(paths, loaded)}
 
-    pack("cards", read("items"), manifest)
-    pack("guardians", read("guardians"), manifest)
+    for old in (ASSETS / "gfx").glob("*.png"):
+        old.unlink()
+    pack("cards", with_smaller(read("items")), manifest)
+    pack("guardians", with_smaller(read("guardians")), manifest)
+    ui = with_smaller(read("curses", "elements"))
+    ui |= with_smaller({name: Image.open(images / f"{name}.webp").convert("RGBA") for name in ("logo", "icon")})
     with tempfile.TemporaryDirectory() as tmp:
-        ui = read("curses", "elements") | draw_icons(Path(tmp))
-    for name in ("logo", "icon"):
-        ui[name] = Image.open(images / f"{name}.webp").convert("RGBA")
+        ui |= draw_icons(Path(tmp))
     pack("ui", ui, manifest)
 
-    for webp in sorted((images / "screens").glob("*.webp")):
-        with Image.open(webp) as image:
-            ImageOps.fit(image.convert("RGB"), SCREEN, Image.Resampling.LANCZOS).save(ASSETS / "gfx" / f"screen_{webp.stem}.png")
-        manifest[f"screens/{webp.stem}"] = {"sheet": f"screen_{webp.stem}", "x": 0, "y": 0, "w": SCREEN[0], "h": SCREEN[1]}
+    screens = {webp.stem: Image.open(webp).convert("RGB") for webp in sorted((images / "screens").glob("*.webp"))}
+    screens["room-tournament"] = in_colour(screens["room"], (255, 176, 80))  # as the mod's style.css has it
+    for name, image in screens.items():
+        ImageOps.fit(image, STAGE, Image.Resampling.LANCZOS).save(ASSETS / "gfx" / f"screen_{name}.png")
+        manifest[f"screens/{name}"] = {"sheet": f"screen_{name}", "x": 0, "y": 0, "w": STAGE[0], "h": STAGE[1]}
     (ASSETS / "gfx" / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     print(f"Packed {len(manifest)} sprites")
 
 
-def build_fonts():
-    """Roboto. The Asian letters come from the fonts in the Vita's firmware."""
-    from fontTools.ttLib import TTFont
-    from fontTools.varLib import instancer
+DEJAVU = "https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip"
+NOTO = "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/SubsetOTF"
 
-    (ASSETS / "fonts").mkdir(parents=True, exist_ok=True)
-    for name, weight in {"regular": 400, "bold": 700}.items():
-        font = TTFont(PUBLIC / "fonts" / "roboto-android.woff2")
-        axes = {axis.axisTag: axis.defaultValue for axis in font["fvar"].axes}
-        instancer.instantiateVariableFont(font, axes | {"wght": weight}, inplace=True)
-        font.flavor = None
-        font.save(ASSETS / "fonts" / f"{name}.ttf")
-    print("Converted 2 fonts")
+
+def build_fonts():
+    """
+    The web client asks for Meiryo, which may not be passed on. Its Latin letters are those of Verdana, and DejaVu Sans is
+    as wide; Chromium on Linux takes it too. Noto Sans has the rest, with the shapes of each region.
+    """
+    import urllib.request
+    import zipfile
+
+    folder = ASSETS / "fonts"
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.iterdir():
+        old.unlink()
+    downloads = Path(os.environ["GODFIELD_VITA_TOOLS"]) / "downloads" / "fonts"
+    downloads.mkdir(parents=True, exist_ok=True)
+
+    def download(url: str) -> Path:
+        file = downloads / url.rsplit("/", 1)[1]
+        if not file.exists():
+            part = file.with_suffix(".part")
+            urllib.request.urlretrieve(url, part)
+            part.rename(file)
+        return file
+
+    with zipfile.ZipFile(download(DEJAVU)) as archive:
+        for name, target in {"DejaVuSans.ttf": "sans.ttf", "DejaVuSans-Bold.ttf": "sans-bold.ttf"}.items():
+            (folder / target).write_bytes(archive.read(f"dejavu-fonts-ttf-2.37/ttf/{name}"))
+    for region in ("JP", "KR", "SC", "TC"):
+        for weight in ("Regular", "Bold"):
+            file = download(f"{NOTO}/{region}/NotoSans{region}-{weight}.otf")
+            shutil.copyfile(file, folder / (region.lower() + ("-bold" if weight == "Bold" else "") + ".otf"))
+    print(f"Copied {len(list(folder.iterdir()))} fonts")
 
 
 def build_audio():

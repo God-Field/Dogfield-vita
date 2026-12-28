@@ -1,4 +1,4 @@
-#include "input.hpp"
+#include "ui/input.hpp"
 #include <cmath>
 #include <algorithm>
 #include <psp2/apputil.h>
@@ -12,14 +12,12 @@
 
 namespace gf {
 
-static constexpr float REPEAT_DELAY_MS = 350.0f, REPEAT_MS = 90.0f;
-
 void InputState::init() {
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
     int button = SCE_SYSTEM_PARAM_ENTER_BUTTON_CROSS;
     sceAppUtilSystemParamGetInt(SCE_SYSTEM_PARAM_ID_ENTER_BUTTON, &button);
-    isCircleConfirm_ = button == SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE;
+    isCircleConfirm = button == SCE_SYSTEM_PARAM_ENTER_BUTTON_CIRCLE;
 }
 
 static float stick(uint8_t value) {
@@ -36,7 +34,7 @@ void InputState::update(float dtMs) {
     rightY = stick(pad.ry);
 
     const auto key = [&pad](uint32_t button, Key meaning) -> uint32_t { return pad.buttons & button ? meaning : 0u; };
-    uint32_t now = key(SCE_CTRL_CROSS, isCircleConfirm_ ? KEY_CANCEL : KEY_CONFIRM) | key(SCE_CTRL_CIRCLE, isCircleConfirm_ ? KEY_CONFIRM : KEY_CANCEL)
+    uint32_t now = key(SCE_CTRL_CROSS, isCircleConfirm ? KEY_CANCEL : KEY_CONFIRM) | key(SCE_CTRL_CIRCLE, isCircleConfirm ? KEY_CONFIRM : KEY_CANCEL)
         | key(SCE_CTRL_TRIANGLE, KEY_TRIANGLE) | key(SCE_CTRL_SQUARE, KEY_SQUARE)
         | key(SCE_CTRL_UP, KEY_UP) | key(SCE_CTRL_DOWN, KEY_DOWN) | key(SCE_CTRL_LEFT, KEY_LEFT) | key(SCE_CTRL_RIGHT, KEY_RIGHT)
         | key(SCE_CTRL_LTRIGGER, KEY_L) | key(SCE_CTRL_RTRIGGER, KEY_R) | key(SCE_CTRL_START, KEY_START) | key(SCE_CTRL_SELECT, KEY_SELECT);
@@ -44,35 +42,11 @@ void InputState::update(float dtMs) {
     if (leftX > 0.5f) now |= KEY_RIGHT;
     if (leftY < -0.5f) now |= KEY_UP;
     if (leftY > 0.5f) now |= KEY_DOWN;
-    down = now & ~held;
-    up = held & ~now;
-    held = now;
-    repeats = down;
-    if (down) {
-        untilRepeatMs_ = REPEAT_DELAY_MS;
-    } else if (held && (untilRepeatMs_ -= dtMs) <= 0.0f) {
-        repeats = held;
-        untilRepeatMs_ = REPEAT_MS;
-    }
 
     SceTouchData touch{};
     sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1);
-    const bool isTouched = touch.reportNum > 0;
-    touchDown = isTouched && !touchHeld;
-    touchUp = !isTouched && touchHeld;
-    touchHeld = isTouched;
-    dragDy = 0.0f;
-    if (isTouched) {
-        // The panel counts in half pixels.
-        const float x = static_cast<float>(touch.report[0].x) / 2.0f, y = static_cast<float>(touch.report[0].y) / 2.0f;
-        if (!touchDown) dragDy = y - touchY;
-        touchX = lastTouchX = x;
-        touchY = lastTouchY = y;
-    }
-}
-
-bool InputState::tapped(float x, float y, float w, float h) const {
-    return touchDown && touchX >= x && touchX < x + w && touchY >= y && touchY < y + h;
+    // The panel counts in half pixels.
+    apply(now, touch.reportNum > 0, static_cast<float>(touch.report[0].x) / 2.0f, static_cast<float>(touch.report[0].y) / 2.0f, dtMs);
 }
 
 static void toUtf16(const std::string& text, char16_t* out, size_t size) {

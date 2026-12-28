@@ -125,6 +125,7 @@ BattleSession::BattleSession(const ItemCatalog& catalog, const Rules& rules, std
 }
 
 const Fighter* BattleSession::self() const {
+    if (isWatching_) return findFighter(watchedId_);
     for (const auto& f : fighters_) {
         if (!selfUserId_.empty() && f.userId == selfUserId_) return &f;
     }
@@ -262,7 +263,8 @@ Fighter BattleSession::makeFighter(const PlayerStatus& player) const {
     fighter.id = player.id;
     fighter.userId = player.userId;
     fighter.name = player.name;
-    if (!selfUserId_.empty() && player.userId != selfUserId_) fighter.alias = player.alias;
+    // In a duel the other one has another name, but not for whoever watches.
+    if (!isWatching_ && !selfUserId_.empty() && player.userId != selfUserId_) fighter.alias = player.alias;
     fighter.team = player.team;
     fighter.isBot = player.isBot;
     return fighter;
@@ -280,6 +282,45 @@ void BattleSession::loadHand(const std::vector<ItemSlot>& slots) {
         hand_.push_back(card);
     }
     arrangeHand();
+}
+
+void BattleSession::correct(const GameState& gs) {
+    for (const auto& player : gs.players) {
+        Fighter* fighter = findFighter(player.id);
+        if (!fighter) continue;
+        const int confusion = fighter->confusionCount;
+        fighter->loadFromStatus(player, catalog_, rules_);
+        if (gs.isOver) fighter->confusionCount = confusion;
+        if (player.id != watchedId_ || player.dead) continue;
+        // Cards that are there already keep their places.
+        std::vector<HandCard> cards;
+        std::vector<ItemSlot> missing;
+        for (const auto& slot : player.items) {
+            const auto found = std::find_if(hand_.begin(), hand_.end(), [&](const HandCard& card) { return card.model && slot.modelId > 0 && card.id == slot.id; });
+            if (found == hand_.end()) missing.push_back(slot);
+        }
+        for (auto& card : hand_) {
+            const auto slot = std::find_if(player.items.begin(), player.items.end(), [&](const ItemSlot& other) { return card.model && other.modelId > 0 && other.id == card.id; });
+            if (slot == player.items.end()) continue;
+            card.fill(*slot, catalog_);
+            card.isChosen = card.isWaking = false;
+            cards.push_back(card);
+        }
+        // New cards take the empty places, which would open for them.
+        std::vector<HandCard> places;
+        for (const auto& card : hand_) if (!card.model) places.push_back(card);
+        for (size_t i = 0; i < missing.size(); ++i) {
+            HandCard card;
+            card.key = i < places.size() ? places[i].key : nextKey_++;
+            if (missing[i].modelId > 0) {
+                card.fill(missing[i], catalog_);
+                card.cover = CardCover::None;
+            }
+            cards.push_back(card);
+        }
+        hand_ = std::move(cards);
+        arrangeHand();
+    }
 }
 
 void BattleSession::endBattle() {
@@ -321,7 +362,7 @@ void BattleSession::loadImmediate(const GameState& gs) {
             fighter.ratingGain = player.ratingGain;
             fighter.hasRating = true;
         }
-        if (!selfUserId_.empty() && player.userId == selfUserId_) own = &player;
+        if (isWatching_ ? player.id == watchedId_ : !selfUserId_.empty() && player.userId == selfUserId_) own = &player;
         fighters_.push_back(std::move(fighter));
     }
     fogCover_ = CoverState::Off;
@@ -417,6 +458,10 @@ void BattleSession::startTurn() {
         if (target->hasCurse("flash") && !target->isHidden()) board_.flash = tgtSide;
     }
 
+    if (isWatching_) {
+        wakingIds_.clear();
+        return;
+    }
     const auto* s = self();
     turnRemainingMs_ = turnTotalMs_;
     turnTimerActive_ = turnTotalMs_ > 0.0f;

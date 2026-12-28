@@ -9,6 +9,7 @@ VDPM_COMMIT=3e1cef9b2cfea36dba0ce7b03f32ee6c52499e3b
 VDPM_SHA256=d578abb9954962500faae652327c65778da93aecc57179ef62ccc202f495cbc7
 export VITASDK_CHANNEL=2026.08
 DOGFIELD_COMMIT=58f1dc210429a20f41dd5ee90ae738e4fed4c99a
+MODS_COMMIT=c2e10ae692af5159d5eef8cc5b2596e886c0b95a
 
 mkdir -p "$GODFIELD_VITA_TOOLS/bin"
 export MAMBA_ROOT_PREFIX="$GODFIELD_VITA_TOOLS/mamba"
@@ -38,6 +39,10 @@ echo "== Dogfield"
 if [[ ! -d vendor/Dogfield ]]; then
     git clone -q https://github.com/God-Field/Dogfield.git vendor/Dogfield
     git -C vendor/Dogfield checkout -q --detach "$DOGFIELD_COMMIT"
+fi
+if [[ ! -d vendor/Dogfield/mods/_default ]]; then # the tests play with them
+    git clone -q https://github.com/God-Field/Dogfield-mods.git vendor/Dogfield/mods
+    git -C vendor/Dogfield/mods checkout -q --detach "$MODS_COMMIT"
 fi
 [[ -d vendor/Dogfield/node_modules ]] || (cd vendor/Dogfield && npm ci --no-audit --no-fund)
 echo "Ready. Next: scripts/build.sh"

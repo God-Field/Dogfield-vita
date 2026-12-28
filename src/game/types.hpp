@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 #include "json.hpp"
+#include "cup.hpp"
 
 namespace gf {
 
@@ -199,6 +200,7 @@ struct RoomPlayer {
 /** What the mods of a room come to. */
 struct RoomSetup {
     std::vector<std::string> mods;                                    // that are on
+    nlohmann::json settings = nlohmann::json::object();               // of those mods, by mod and key
     nlohmann::json rules;                                             // null when the server does not tell
     std::vector<std::pair<std::string, nlohmann::json>> patches;      // what they change on cards, by key
     std::set<std::string> hiddenCards;                                // keys of those that the room does not have
@@ -206,6 +208,9 @@ struct RoomSetup {
 };
 
 struct RoomState {
+    std::optional<Cup> cup;   // of the mod Tournament, where people signed up
+    std::string cupHub;       // that room, when this one is a game of it
+    std::string replayId;     // of the battle that just ended
     std::string password; // or the name of an open room
     std::optional<RoomSetup> setup; // or else the one of its mode
     std::vector<RoomUser> users;

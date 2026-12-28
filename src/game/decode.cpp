@@ -212,6 +212,7 @@ RoomSetup decodeRoomSetup(const nlohmann::json& data) {
     RoomSetup setup;
     if (!data.is_object()) return setup;
     if (data.contains("rules") && data["rules"].is_object()) setup.rules = data["rules"];
+    if (data.contains("settings") && data["settings"].is_object()) setup.settings = data["settings"];
     const auto texts = [&](const char* key, auto take) {
         if (data.contains(key) && data[key].is_array()) for (const auto& text : data[key]) if (text.is_string()) take(text.get<std::string>());
     };
@@ -249,6 +250,14 @@ RoomState decodeLobbyState(const nlohmann::json& data) {
         }
     }
     rs.tiebreakGF = jOptInt(data, "tiebreakGF");
+    if (data.contains("mods") && data["mods"].is_object()) {
+        const auto& mods = data["mods"];
+        if (const auto cup = mods.find("tournament"); cup != mods.end()) {
+            rs.cup = Cup::read(*cup);
+            rs.cupHub = jStr(*cup, "hub");
+        }
+        if (const auto replay = mods.find("replays"); replay != mods.end()) rs.replayId = jStr(*replay, "id");
+    }
     if (data.contains("setup") && data["setup"].is_object()) rs.setup = decodeRoomSetup(data["setup"]);
     if (data.contains("game") && data["game"].is_object()) {
         rs.game = decodeGameState(data["game"]);

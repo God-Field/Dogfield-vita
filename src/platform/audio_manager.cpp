@@ -1,6 +1,7 @@
-#include "audio_manager.hpp"
+#include "audio/audio_manager.hpp"
 #include <algorithm>
 #include <cstring>
+#include <dirent.h>
 #include <psp2/audioout.h>
 #include "net/read_file.hpp"
 #include "platform/log.hpp"
@@ -15,28 +16,52 @@ bool AudioManager::init() {
         return false;
     }
     isRunning_ = true;
-    return thread_.start([this] { mix(); }, 64 * 1024);
+    loader_.start([this] { loadAll(); }, 64 * 1024);
+    return thread_.start([this] { mix(); }, 64 * 1024, Worker::Priority::High);
 }
 
 void AudioManager::shutdown() {
     isRunning_ = false;
+    loader_.join();
     thread_.join();
     if (port_ >= 0) sceAudioOutReleasePort(port_);
     port_ = -1;
 }
 
+const std::vector<int16_t>& AudioManager::load(const std::string& name) {
+    {
+        std::lock_guard<std::mutex> guard(lock_);
+        if (const auto found = sounds_.find(name); found != sounds_.end()) return found->second;
+    }
+    const std::string data = readFile(GODFIELD_ASSETS "audio/" + name + ".pcm");
+    if (data.empty()) logLine("No sound %s", name.c_str());
+    std::vector<int16_t> samples(data.size() / 2);
+    memcpy(samples.data(), data.data(), samples.size() * 2);
+    std::lock_guard<std::mutex> guard(lock_);
+    return sounds_.try_emplace(name, std::move(samples)).first->second; // the other thread can have been faster
+}
+
+/** All 7 MB in the background, because reading one takes longer than a frame. */
+void AudioManager::loadAll() {
+    std::vector<std::string> names;
+    if (DIR* folder = opendir(GODFIELD_ASSETS "audio")) {
+        while (const dirent* entry = readdir(folder)) {
+            const std::string name = entry->d_name;
+            if (name.ends_with(".pcm")) names.push_back(name.substr(0, name.size() - 4));
+        }
+        closedir(folder);
+    }
+    for (const auto& name : names) {
+        if (!isRunning_) return;
+        load(name);
+    }
+}
+
 void AudioManager::play(const std::string& name) {
     if (port_ < 0 || muted_) return;
-    auto found = sounds_.find(name);
-    if (found == sounds_.end()) {
-        const std::string data = readFile(GODFIELD_ASSETS "audio/" + name + ".pcm");
-        if (data.empty()) logLine("No sound %s", name.c_str());
-        std::vector<int16_t> samples(data.size() / 2);
-        memcpy(samples.data(), data.data(), samples.size() * 2);
-        found = sounds_.emplace(name, std::move(samples)).first;
-    }
+    const auto& sound = load(name);
     std::lock_guard<std::mutex> guard(lock_);
-    voices_[nextVoice_] = {&found->second, 0};
+    voices_[nextVoice_] = {&sound, 0};
     nextVoice_ = (nextVoice_ + 1) % VOICES;
 }
 

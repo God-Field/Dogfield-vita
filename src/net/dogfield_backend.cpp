@@ -153,6 +153,17 @@ bool DogfieldBackend::readMods(std::string& outText, long& outStatus, std::strin
     return true;
 }
 
+bool DogfieldBackend::readReplay(const std::string& id, std::string& outText, std::string& outError) {
+    // Megabytes, which come compressed
+    auto resp = HttpClient::request("GET", baseUrl_ + "/api/replays/" + HttpClient::urlEncode(id), {{"Authorization", "Bearer " + token_}}, "", 90000);
+    if (!resp.ok()) {
+        outError = resp.error.empty() ? ("HTTP " + std::to_string(resp.statusCode)) : resp.error;
+        return false;
+    }
+    outText = std::move(resp.body);
+    return true;
+}
+
 void DogfieldBackend::watchDoc(
     const std::string& path,
     const std::atomic<bool>* stopFlag,

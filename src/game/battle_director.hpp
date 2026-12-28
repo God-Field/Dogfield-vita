@@ -133,6 +133,8 @@ struct PlayingEffect {
     std::string curse2;
     std::vector<std::string> curses;
     std::string guardian;
+    std::vector<std::string> names; // of the two in a game of a tournament, whose wins are in amount and amount2
+    int amount2 = 0, round = 0;     // 1 is the final
     std::string move; // "arrives", "attacks", "leaves"
     const ItemDefinition* model = nullptr;
     std::vector<const ItemDefinition*> models;
@@ -152,6 +154,14 @@ struct CommandState {
 class BattleSession {
 public:
     BattleSession(const ItemCatalog& catalog, const Rules& rules, std::string selfUserId, bool isDuel, bool hasTurnLimit = true);
+
+    /** Only shows the battle, through the eyes of this player or of nobody with 0. Nobody is asked for a command. */
+    void watchAs(int fighterId) {
+        isWatching_ = true;
+        watchedId_ = fighterId;
+    }
+    /** After an update of a replay: puts right what its events did not tell, like the new cards of a computer. */
+    void correct(const GameState& gs);
 
     void receive(const GameState& gs);
     void update(float dtMs);
@@ -201,11 +211,13 @@ public:
     /** The last third of a turn. */
     bool isTurnAlarming() const { return turnTotalMs_ > 0.0f && turnRemainingMs_ < turnTotalMs_ / 3.0f; }
     bool isOwnTurn() const { return command_.phase != CommandPhase::None && !isPlaying_; }
+    /** How long the parts of a battle take here, where mods can shorten them. 1 is as in the original. */
+    float pace() const { return paced(1); }
+    const Rules& rules() const { return rules_; }
     /** Whether the player's own turn has run out. */
     bool isOutOfTime() const { return turnKickReady_ && isOwnTurn(); }
     /** True when somebody else has let a turn run out, which the players tell the server, and again until the battle goes on. */
     bool takeTimeoutReport();
-
 
     std::optional<std::string> popSound();
 
@@ -219,6 +231,8 @@ private:
     Rules rules_;
     std::string selfUserId_;
     bool isDuel_ = false;
+    bool isWatching_ = false; // a replay
+    int watchedId_ = 0;
     int nextKey_ = 1;
 
     std::vector<Fighter> fighters_;
@@ -280,6 +294,9 @@ private:
     int idOn(Side side) const;
     std::optional<Side> sideOf(int id) const;
     bool isSelf(int id) const;
+    /** Whether this player is asked now, and not only watched. */
+    bool isAsked(int id) const { return !isWatching_ && isSelf(id); }
+    void dealWatched(int id, const std::vector<ItemSlot>& slots);
     void with(int id, const std::function<void(Fighter&)>& change);
     void beside(int id, const std::function<void(Side)>& run);
 

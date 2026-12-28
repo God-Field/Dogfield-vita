@@ -33,6 +33,12 @@ public:
     /** What the server tells about its mods, for ServerMods::read. Empty when it has none. */
     virtual bool readMods(std::string& /*outText*/, long& /*outStatus*/, std::string& /*outError*/) { return true; }
 
+    /** A finished battle of the mod Replays, as text. */
+    virtual bool readReplay(const std::string& /*id*/, std::string& /*outText*/, std::string& outError) {
+        outError = "No replays";
+        return false;
+    }
+
     // Blocking watch loop on a worker thread until *stopFlag is true.
     virtual void watchDoc(
         const std::string& path,

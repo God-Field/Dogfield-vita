@@ -76,6 +76,21 @@ bool BattleSession::isSelf(int id) const {
     return own && own->id == id;
 }
 
+/** Shows cards in the hand of a computer when they are used, because no event tells about its gifts. */
+void BattleSession::dealWatched(int id, const std::vector<ItemSlot>& slots) {
+    const Fighter* fighter = findFighter(id);
+    if (!isWatching_ || !isSelf(id) || !fighter || !fighter->isBot) return;
+    for (const auto& slot : slots) {
+        if (slot.id == 0 || slot.modelId == 0 || handCard(slot.id)) continue;
+        auto empty = std::find_if(hand_.begin(), hand_.end(), [](const HandCard& card) { return !card.model; });
+        if (empty == hand_.end()) addToHand(&slot);
+        else {
+            empty->fill(slot, catalog_);
+            empty->cover = CardCover::None;
+        }
+    }
+}
+
 void BattleSession::with(int id, const std::function<void(Fighter&)>& change) {
     if (Fighter* fighter = findFighter(id)) change(*fighter);
 }
@@ -515,15 +530,24 @@ void BattleSession::playAttack(const std::vector<ItemSlot>& slots) {
     const int id = idOn(side);
     const Fighter* attacker = findFighter(id);
     if (!attacker) return;
-    const bool isConfusedSelf = isSelf(id) && attacker->confusionCount > 0;
+    // The server plays for whoever is confused, and in a replay nobody presses the cards.
+    const bool isConfusedSelf = isSelf(id) && (attacker->confusionCount > 0 || isWatching_), isChoosing = attacker->confusionCount == 0;
     if (slots.empty()) {
         act([this] {
             pushSound("use-no-items");
             board_.attackPanel = makeAttackPanel({});
         });
         wait(NORMAL);
-        if (isConfusedSelf) act([this] { addToHand(); });
+        if (isConfusedSelf) act([this, isChoosing] { if (!isChoosing || static_cast<int>(hand_.size()) < rules_.maxItems) addToHand(); });
     } else {
+        dealWatched(id, slots);
+        // A discard starts with the card beside the hand.
+        if (isConfusedSelf && isChoosing && slots[0].id == 0) {
+            HandCard trade;
+            trade.fill(slots[0], catalog_);
+            trade.cover = CardCover::None;
+            tradeCard_ = trade;
+        }
         const ItemDefinition* first = catalog_.findById(slots[0].modelId);
         const bool isHidden = attacker->isHidden() && first && first->category != "miracles" && QUIET_ACTS.count(first->ability);
         for (const auto& slot : slots) {
@@ -637,7 +661,7 @@ void BattleSession::playTarget(int id) {
 void BattleSession::announceTarget(int id) {
     act([this, id] {
         const Fighter* fighter = findFighter(id);
-        if (!fighterOn(board_.targetSide()) || !fighter || fighter->dead || !isSelf(id)) pushSound("target-player");
+        if (!fighterOn(board_.targetSide()) || !fighter || fighter->dead || !isAsked(id)) pushSound("target-player");
     });
 }
 
@@ -645,7 +669,7 @@ void BattleSession::announceTarget(int id) {
 void BattleSession::waitForDefense(int id) {
     act([this, id] {
         const Fighter* fighter = findFighter(id);
-        if (!fighter || (!fighter->dead && !fighter->isBot)) return;
+        if (!fighter || (!fighter->dead && !fighter->isBot && !isWatching_)) return;
         if (fighter->hasCurse("flash") && !fighter->isHidden()) board_.flash = board_.affectedSide();
         wait(NORMAL);
     });
@@ -669,10 +693,13 @@ void BattleSession::playDefense(const std::vector<ItemSlot>& slots) {
         });
         return wait(NORMAL);
     }
+    const bool isWatched = isWatching_ && isSelf(id);
+    dealWatched(id, slots);
     for (const auto& slot : slots) {
         act([=, this] {
             pushSound("select-item");
             addCard(side, slot);
+            if (isWatched) if (HandCard* card = handCard(slot.id)) card->isChosen = true;
             const ItemDefinition* model = catalog_.findById(slot.shownModelId());
             if (model && model->ability == "filterAtkElement") {
                 if (slot.isDisguised()) wakeCard(side, slot);
@@ -694,6 +721,10 @@ void BattleSession::playDefense(const std::vector<ItemSlot>& slots) {
             changeMp(fighter.stats.hp, fighter.stats.mp, -calculateMpCost(models), rules_);
             fighter.addUsedMiracles(slots, catalog_);
         });
+        if (isWatched) {
+            settleHand();
+            arrangeHand();
+        }
     });
 }
 
@@ -806,7 +837,7 @@ void BattleSession::playEvent(const BattleEvent& event) {
                 const Fighter* fighter = findFighter(id);
                 if (!fighter) return;
                 if (fighter->confusionCount > 0) return show(makeEffect("confusion", Side::Left), 4 * FAST, "confusion");
-                if (!isSelf(id)) pushSound("turn-player");
+                if (!isAsked(id)) pushSound("turn-player");
                 if (fighter->isBot) wait(NORMAL);
             });
         });
@@ -1145,6 +1176,20 @@ void BattleSession::playEvent(const BattleEvent& event) {
         // Lightning of the mod Storm, before its damage
         pushSound("devil-to-deal-damage-1");
         wait(NORMAL);
+
+    } else if (action == "tournament:game") {
+        // Who plays which game of the mod Tournament
+        const auto& raw = event.raw;
+        PlayingEffect effect = makeEffect("cup-game", Side::Left);
+        if (raw.contains("names") && raw["names"].is_array()) for (const auto& name : raw["names"]) if (name.is_string()) effect.names.push_back(name.get<std::string>());
+        if (effect.names.size() != 2) return;
+        if (raw.contains("wins") && raw["wins"].is_array() && raw["wins"].size() == 2 && raw["wins"][0].is_number_integer() && raw["wins"][1].is_number_integer()) {
+            effect.amount = raw["wins"][0].get<int>();
+            effect.amount2 = raw["wins"][1].get<int>();
+        }
+        effect.round = raw.contains("round") && raw["round"].is_number_integer() ? raw["round"].get<int>() : 1;
+        effect.isAlone = raw.contains("isSwitched") && raw["isSwitched"] == true;
+        show(effect, MESSAGE, "start-game");
 
     // The end of prophets and battles
     } else if (action == "die") {
