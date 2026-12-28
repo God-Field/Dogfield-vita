@@ -24,8 +24,12 @@ void logLine(const char* format, ...) {
     va_end(arguments);
     sceClibPrintf("[godfield] %s\n", line);
     if (!file) return;
-    fprintf(file, "%s\n", line);
-    fflush(file); // the last line before a crash is the one that matters
+    const auto write = [&] { return fprintf(file, "%s\n", line) >= 0 && fflush(file) == 0; }; // the last line before a crash is the one that matters
+    if (write()) return;
+    // The console closes files while it sleeps.
+    fclose(file);
+    file = fopen(GODFIELD_DATA "log.txt", "a");
+    if (file) write();
 }
 
 } // namespace gf

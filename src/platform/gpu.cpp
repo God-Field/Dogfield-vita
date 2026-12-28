@@ -15,8 +15,15 @@ namespace gpu {
 
 static float waited = 0;
 
+/**
+ * The vertices of a frame. vita2d has one place for them, and starts at its beginning in every frame, although the GPU can still be
+ * drawing the two frames before. So each of three frames in turn gets a part of its own.
+ */
+static constexpr unsigned FRAME_BYTES = 3 * 1024 * 1024, FRAMES = 3;
+static unsigned frameNumber = 0, usedBytes = 0;
+
 bool init() {
-    return vita2d_init_advanced(6 * 1024 * 1024) >= 0; // memory for the vertices of a frame
+    return vita2d_init_advanced(FRAMES * FRAME_BYTES + 4096) >= 0;
 }
 
 void shutdown() {
@@ -27,6 +34,9 @@ void shutdown() {
 void begin(uint32_t clearColor) {
     vita2d_set_clear_color(clearColor);
     vita2d_start_drawing();
+    frameNumber = (frameNumber + 1) % FRAMES;
+    usedBytes = 0;
+    if (frameNumber) vita2d_pool_malloc(frameNumber * FRAME_BYTES); // the parts of the others
     vita2d_clear_screen();
 }
 
@@ -80,7 +90,10 @@ int heightOf(const Texture* texture) { return texture->height; }
 
 template <typename Vertex>
 static Vertex* room(int count) {
-    return static_cast<Vertex*>(vita2d_pool_memalign(static_cast<unsigned>(count) * sizeof(Vertex), sizeof(float)));
+    const unsigned bytes = static_cast<unsigned>(count) * sizeof(Vertex);
+    if (usedBytes + bytes > FRAME_BYTES) return nullptr;
+    usedBytes += bytes;
+    return static_cast<Vertex*>(vita2d_pool_memalign(bytes, sizeof(float)));
 }
 
 void draw(const ColorVertex* vertices, int count) {

@@ -62,7 +62,7 @@ Saved replays are in `ux0:data/godfield-vita/replays/`. Files copied there can b
 | `src/gfx`, `src/audio` | Drawing and sound mixer. No Vita headers |
 | `src/platform` | What only the Vita has: GPU, sound output, buttons, keyboard, power |
 | `src/host` | The same for the PC: draws into PNG files and obeys commands, for the tests |
-| `tests/ui` | `scenarios.py` plays whole battles and presses things at random (`monkey`), `tour.py` takes pictures of all pages |
+| `tests/ui` | `scenarios.py` plays whole battles and presses things at random (`monkey`), also while the server is gone (`outage`), `tour.py` takes pictures of all pages |
 | `tools/build_assets.py` | Turns Dogfield's files into `assets/` and `sce_sys/` |
 | `vendor/Dogfield` | The original, at the commit named in `scripts/setup.sh` |
 

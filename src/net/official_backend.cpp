@@ -27,7 +27,7 @@ static void sleepSliceMs(int ms) {
 OfficialBackend::OfficialBackend(const AppConfig& config, AccountStore& accounts)
     : config_(config), accounts_(accounts)
 {
-    if (const auto* saved = accounts_.get("official")) {
+    if (const auto saved = accounts_.get("official")) {
         uid_ = saved->uid;
         refreshToken_ = saved->refreshToken;
     }

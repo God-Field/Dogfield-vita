@@ -1,5 +1,5 @@
 """Whole evenings with the game, each against a server of its own: scenarios.py NAME... The pictures go to build/shots."""
-import random, sys, threading
+import random, signal, sys, threading
 from game import *
 
 SHOTS = ROOT / 'build/shots'
@@ -266,16 +266,52 @@ def gating():
         return 'ok'
 
 
+def outage():
+    """The network hangs in the middle of a battle, and later the server is gone for a while."""
+    with Server([]) as server, Game(server.url) as g:
+        enter(g), choose(g, 'training'), g.until('/isRoomKnown', True), g.tap('count 2', 'gf 0', 'start')
+        g.until('/battle/hasStarted', True, 15000)
+        g.until('/battle/isOwnTurn', True, 60000)
+        server.process.send_signal(signal.SIGSTOP)
+        g.key('square'), g.do('wait 7000')
+        server.process.send_signal(signal.SIGCONT)
+        end = time.time() + 30
+        while not g.play_turn() and not g.state()['battle']['isOver']: # the battle goes on
+            assert time.time() < end, g.state()
+            g.do('wait 100')
+        server.stop()
+        g.key('square'), g.do('wait 3000')
+        g.key('select', 'select', 'triangle', 'triangle') # nothing hangs
+        server.start([], server.port)
+        g.do('wait 6000')
+        for _ in range(4): # whether the battle goes on or not, there is a way to the menu, and to a new battle
+            if g.state()['page'] == 'menu': break
+            g.tap('back'), g.do('wait 300')
+            if g.state()['dialog'] == 'abandon': g.tap('abandon'), g.do('wait 300')
+        if g.state()['page'] == 'home': enter(g)
+        g.until('/page', 'menu')
+        choose(g, 'training')
+        try: g.until('/page', 'room')
+        except AssertionError: # the new server does not know this player any more
+            while g.state()['page'] != 'home': g.key('circle'), g.do('wait 300')
+            enter(g), choose(g, 'training'), g.until('/page', 'room')
+        g.until('/isRoomKnown', True), g.tap('start'), g.until('/battle/hasStarted', True, 15000)
+        return 'ok'
+
+
 def monkey(seconds=45):
     """Presses whatever there is, on two consoles in the same rooms. Nothing may crash, and the pad may never be without a focus."""
     seed = int(os.environ.get('SEED', time.time()))
     chance, pages, count = random.Random(seed), set(), 0
     keys = ['up', 'down', 'left', 'right'] * 3 + ['cross'] * 8 + ['circle', 'square', 'square', 'triangle', 'l', 'r', 'start', 'start', 'select']
     with Server() as server, Game(server.url, 'Ada') as a, Game(server.url, 'Bo') as b:
+        enter(a), enter(b)
         end = time.time() + seconds
         try:
             while time.time() < end:
                 for g in (a, b):
+                    # Most is behind the first page, and not on a server that is not there.
+                    if g.state()['page'] == 'home' and chance.random() < .2: g.ask('text ' + server.url), g.ask('tap address'), g.ask('tap enter'), g.ask('wait 500')
                     count += 1
                     key = chance.choice(keys)
                     # The official server is for people, so its button is never pressed.
@@ -291,7 +327,7 @@ def monkey(seconds=45):
     return f'{count} steps on {len(pages)} pages, seed {seed}'
 
 
-ALL = [training_keys, training_touch, private, duel, melee, replays, cup, cards, gating, monkey]
+ALL = [training_keys, training_touch, private, duel, melee, replays, cup, cards, gating, outage, monkey]
 if __name__ == '__main__':
     SHOTS.mkdir(parents=True, exist_ok=True)
     names = sys.argv[1:] or [test.__name__ for test in ALL]

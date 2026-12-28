@@ -1,5 +1,6 @@
 #pragma once
 
+#include <mutex>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -30,7 +31,6 @@ struct AppConfig {
 
     int trainingPlayers = 0; // 0 for as few as the rules allow
     std::optional<int> trainingTiebreak;
-    // What the player chose on servers with mods, by the address of the server
 
     std::string activeServerKey() const {
         return serverProfile == "official" ? "official" : dogfieldUrl;
@@ -44,16 +44,18 @@ struct AppConfig {
     void save(const std::string& path = GODFIELD_DATA "config.json") const;
 };
 
+/** Can be used by several threads. */
 class AccountStore {
 public:
     bool load(const std::string& path = GODFIELD_DATA "accounts.json");
     void save(const std::string& path = GODFIELD_DATA "accounts.json") const;
 
-    const SavedAccount* get(const std::string& serverKey) const;
+    std::optional<SavedAccount> get(const std::string& serverKey) const;
     void set(const std::string& serverKey, const SavedAccount& acc);
     void remove(const std::string& serverKey);
 
 private:
+    mutable std::mutex lock_; // the threads of the network write it while a page reads it
     std::unordered_map<std::string, SavedAccount> accounts_;
 };
 

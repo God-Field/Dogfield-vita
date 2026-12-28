@@ -52,6 +52,7 @@ void AppConfig::save(const std::string& path) const {
 }
 
 bool AccountStore::load(const std::string& path) {
+    const std::lock_guard guard(lock_);
     std::ifstream f(path);
     if (!f.is_open()) return false;
     try {
@@ -74,6 +75,7 @@ bool AccountStore::load(const std::string& path) {
 }
 
 void AccountStore::save(const std::string& path) const {
+    const std::lock_guard guard(lock_);
     nlohmann::json j = nlohmann::json::object();
     for (const auto& [k, v] : accounts_) {
         j[k] = {
@@ -85,16 +87,19 @@ void AccountStore::save(const std::string& path) const {
     saveFile(path, j.dump(2));
 }
 
-const SavedAccount* AccountStore::get(const std::string& serverKey) const {
+std::optional<SavedAccount> AccountStore::get(const std::string& serverKey) const {
+    const std::lock_guard guard(lock_);
     auto it = accounts_.find(serverKey);
-    return it != accounts_.end() ? &it->second : nullptr;
+    return it != accounts_.end() ? std::optional(it->second) : std::nullopt;
 }
 
 void AccountStore::set(const std::string& serverKey, const SavedAccount& acc) {
+    const std::lock_guard guard(lock_);
     accounts_[serverKey] = acc;
 }
 
 void AccountStore::remove(const std::string& serverKey) {
+    const std::lock_guard guard(lock_);
     accounts_.erase(serverKey);
 }
 

@@ -278,7 +278,7 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
         return leaveLostRoom(isRestoring_ ? "" : own("roomGone"));
     }
     RoomState next = decodeLobbyState(doc);
-    const RoomSetup& setup = next.setup ? *next.setup : mods_->setupOf(roomMode_);
+    const RoomSetup setup = next.setup ? *next.setup : mods_->setupOf(roomMode_); // a copy, because `next` moves away
     if (areModsKnown_ && !hasAskedForMods_ && !mods_->knows(setup)) {
         // The server started again with others.
         hasAskedForMods_ = true;

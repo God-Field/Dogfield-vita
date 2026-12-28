@@ -34,10 +34,12 @@ static const char* const FILES[FAMILIES] = {"sans", "jp", "kr", "sc", "tc"};
 struct FontFile {
     FT_StreamRec stream{};
     int file = -1;
+    std::string path;
     std::string part;     // the last piece
     unsigned long at = 0; // where it is from
 
-    bool open(const std::string& path) {
+    bool open(const std::string& name) {
+        path = name;
         file = ::open(path.c_str(), O_RDONLY);
         const off_t size = file < 0 ? 0 : lseek(file, 0, SEEK_END);
         if (size <= 0) return false;
@@ -62,11 +64,19 @@ struct FontFile {
             return done;
         };
         constexpr unsigned long PART = 32 * 1024;
-        if (count >= PART) return load(offset, to, count);
+        const auto loadAll = [&](unsigned long from, unsigned char* target, unsigned long bytes) {
+            const unsigned long wanted = std::min(bytes, stream->size - std::min(from, stream->size)), done = load(from, target, wanted);
+            if (done == wanted) return done;
+            // The console closes files while it sleeps.
+            if (self.file >= 0) close(self.file);
+            self.file = ::open(self.path.c_str(), O_RDONLY);
+            return load(from, target, wanted);
+        };
+        if (count >= PART) return loadAll(offset, to, count);
         if (offset < self.at || offset + count > self.at + self.part.size()) {
             self.part.resize(PART);
             self.at = offset;
-            self.part.resize(load(offset, reinterpret_cast<unsigned char*>(self.part.data()), PART));
+            self.part.resize(loadAll(offset, reinterpret_cast<unsigned char*>(self.part.data()), PART));
         }
         const unsigned long there = std::min<unsigned long>(count, self.at + self.part.size() - offset);
         std::memcpy(to, self.part.data() + (offset - self.at), there);

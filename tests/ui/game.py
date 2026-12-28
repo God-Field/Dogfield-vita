@@ -15,10 +15,11 @@ class Server:
                 # Another test can have taken the port in the meantime.
                 if attempt == 2 or 'EADDRINUSE' not in str(problem): raise
 
-    def start(self, mods):
+    def start(self, mods, port=0):
         self.data = tempfile.mkdtemp()
         with socket.socket() as a, socket.socket() as b:
-            a.bind(('127.0.0.1', 0)), b.bind(('127.0.0.1', 0))
+            a.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            a.bind(('127.0.0.1', port)), b.bind(('127.0.0.1', 0))
             self.port, flash = a.getsockname()[1], b.getsockname()[1]
         env = {**os.environ, 'HOST': '127.0.0.1', 'FLASH_PORT': str(flash), 'DATA_DIR': self.data}
         if mods is not None: env['MODS'] = ','.join(mods)
@@ -35,9 +36,12 @@ class Server:
         self.log.seek(0)
         raise RuntimeError('The server did not start: ' + self.log.read()[-2000:])
 
-    def close(self):
+    def stop(self):
         self.process.terminate()
         self.process.wait()
+
+    def close(self):
+        self.stop()
         shutil.rmtree(self.data, ignore_errors=True)
 
     def __enter__(self): return self

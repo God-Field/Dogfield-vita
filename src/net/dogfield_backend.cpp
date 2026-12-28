@@ -17,7 +17,7 @@ std::string DogfieldBackend::normalizeUrl(std::string url) {
 DogfieldBackend::DogfieldBackend(std::string baseUrl, AccountStore& accounts)
     : baseUrl_(normalizeUrl(std::move(baseUrl))), accounts_(accounts)
 {
-    if (const auto* saved = accounts_.get(baseUrl_)) {
+    if (const auto saved = accounts_.get(baseUrl_)) {
         uid_ = saved->uid;
         token_ = saved->token;
     }
