@@ -1,0 +1,62 @@
+cmake_minimum_required(VERSION 3.25)
+project(Godfield-vita LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_EXTENSIONS ON)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE Release)
+endif()
+set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG")
+
+# The rules, the texts and the network. No Vita headers in here: the PC builds and tests it too.
+file(GLOB CORE_SOURCES CONFIGURE_DEPENDS src/game/*.cpp src/net/*.cpp)
+add_library(core STATIC ${CORE_SOURCES})
+target_include_directories(core PUBLIC src)
+target_include_directories(core SYSTEM PUBLIC third_party)
+target_compile_options(core PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+target_precompile_headers(core PRIVATE third_party/json.hpp <functional> <string> <vector>) # most of the time went there
+
+if(VITA)
+    include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
+    add_compile_options(-Wno-psabi) # everything here comes from one compiler
+    target_compile_options(core PRIVATE -Wno-psabi)
+    set(TITLE_ID GODF00001) # four letters and five digits; never change it, or the app is installed twice
+    set(APP_VERSION 00.01)
+
+    # Not from pkg-config: its -pthread links that library twice.
+    target_link_libraries(core PUBLIC curl ssl crypto z zstd)
+
+    file(GLOB APP_SOURCES CONFIGURE_DEPENDS src/main.cpp src/audio/*.cpp src/gfx/*.cpp src/platform/*.cpp src/ui/*.cpp)
+    add_executable(godfield ${APP_SOURCES})
+    target_compile_options(godfield PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+    target_link_libraries(godfield PRIVATE core vita2d freetype png jpeg z bz2 m
+        -Wl,--wrap=inet_pton
+        -Wl,--whole-archive pthread -Wl,--no-whole-archive # its parts find each other only when all of it is there
+        SceDisplay_stub SceGxm_stub SceCommonDialog_stub SceAppUtil_stub SceCtrl_stub SceTouch_stub SceAudio_stub ScePvf_stub ScePgf_stub
+        SceNet_stub SceNetCtl_stub SceSysmodule_stub ScePower_stub SceAppMgr_stub SceAppMgr_stub SceLibKernel_stub)
+    target_precompile_headers(godfield PRIVATE third_party/json.hpp <functional> <string> <vector>)
+    vita_create_self(eboot.bin godfield)
+
+    file(GLOB_RECURSE FILES RELATIVE ${CMAKE_SOURCE_DIR} CONFIGURE_DEPENDS assets/* sce_sys/*)
+    if(NOT FILES MATCHES "assets/gfx/manifest.json")
+        message(FATAL_ERROR "There are no assets yet. Run scripts/build.sh, which makes them.")
+    endif()
+    set(PACKED)
+    foreach(FILE ${FILES})
+        list(APPEND PACKED FILE ${CMAKE_SOURCE_DIR}/${FILE} ${FILE})
+    endforeach()
+    vita_create_vpk(godfield-vita.vpk ${TITLE_ID} eboot.bin VERSION ${APP_VERSION} NAME "God Field" ${PACKED})
+else()
+    find_package(Threads REQUIRED)
+    find_package(CURL REQUIRED)
+    target_link_libraries(core PUBLIC CURL::libcurl Threads::Threads)
+    foreach(TEST core replay play net)
+        add_executable(test_${TEST} tests/test_${TEST}.cpp)
+        target_link_libraries(test_${TEST} PRIVATE core)
+        target_compile_options(test_${TEST} PRIVATE -UNDEBUG) # the tests are asserts
+    endforeach()
+    enable_testing()
+    add_test(NAME core COMMAND test_core WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    add_test(NAME replay COMMAND test_replay tests/games/games.json WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+    add_test(NAME net COMMAND scripts/test-net.sh $<TARGET_FILE:test_net> WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+endif()

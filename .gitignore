@@ -1,0 +1,8 @@
+build/
+vendor/
+assets/
+sce_sys/**/*.png
+sce_sys/*.png
+*.vpk
+__pycache__/
+.DS_Store
