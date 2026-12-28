@@ -46,7 +46,7 @@ Everything can also be touched. The bar under the page, or in a battle the upper
 | Cross / Circle | Press / back (the other way round where the console is set so) |
 | Start | The main button of the page |
 | Select | The Bible, where L and R turn the pages |
-| Triangle, Square | In a battle: play the chosen cards, take them back. In a lobby Triangle writes a message, and Square shows the chat |
+| Square, Triangle | In a battle: attack, defend or buy with Square, and see the performed miracles with Triangle. Circle first takes the chosen cards back. In a lobby Triangle writes a message, and Square shows the chat |
 | L, R | In the menu: the game mode, which a swipe turns too. In a battle: the target. In a replay: one turn back or on, with Triangle for pause and Square for the speed |
 | Right stick | Scrolls |
 
@@ -62,7 +62,7 @@ Saved replays are in `ux0:data/godfield-vita/replays/`. Files copied there can b
 | `src/gfx`, `src/audio` | Drawing and sound mixer. No Vita headers |
 | `src/platform` | What only the Vita has: GPU, sound output, buttons, keyboard, power |
 | `src/host` | The same for the PC: draws into PNG files and obeys commands, for the tests |
-| `tests/ui` | `scenarios.py` plays whole battles, `tour.py` takes pictures of all pages |
+| `tests/ui` | `scenarios.py` plays whole battles and presses things at random (`monkey`), `tour.py` takes pictures of all pages |
 | `tools/build_assets.py` | Turns Dogfield's files into `assets/` and `sce_sys/` |
 | `vendor/Dogfield` | The original, at the commit named in `scripts/setup.sh` |
 

@@ -127,6 +127,8 @@ private:
     bool hasFocus_ = false, isByKeys_ = false, isKeyPress_ = false, isKeyRepeat_ = false;
     Rect focusBox_;
     int sideways_ = 0;
+    std::unordered_map<std::string, std::string> focusOf_; // where it was on the other screens
+    std::string returnId_; // what gets it on this one if it is still there
     std::vector<std::string> focusBelow_; // of the layers under this one
 
     std::string pressId_; // under the finger since it came down
@@ -138,7 +140,7 @@ private:
     std::string scroll_;
     std::vector<Canvas::Saved*> saved_;
 
-    void moveFocus(int dx, int dy);
+    void moveFocus(int dx, int dy, bool canWrap = false);
     void settleFocus();
     void drawFocus();
 };

@@ -1,5 +1,5 @@
 """Whole evenings with the game, each against a server of its own: scenarios.py NAME... The pictures go to build/shots."""
-import sys, threading
+import random, sys, threading
 from game import *
 
 SHOTS = ROOT / 'build/shots'
@@ -229,9 +229,9 @@ def cards():
                 if card['canChoose'] and not card['isChosen'] and battle['phase'] == 'attack' and not any(other['isChosen'] for other in battle['hand']): a.press(card['id'])
             chosen = [card['name'] for card in a.state()['battle']['hand'] if card['isChosen'] and card['isAdded']]
             if not chosen: return
-            a.key('triangle'), a.do('wait 300')
+            a.key('square'), a.do('wait 300')
             if not a.state()['battle']['isOwnTurn']: played.update(chosen)
-            else: a.key('square')
+            elif any(card['isChosen'] for card in a.state()['battle']['hand']): a.key('circle') # or it would leave
 
         while time.time() < end and len(played) < 2:
             for g in (a, b): g.press('team 0')
@@ -266,7 +266,32 @@ def gating():
         return 'ok'
 
 
-ALL = [training_keys, training_touch, private, duel, melee, replays, cup, cards, gating]
+def monkey(seconds=45):
+    """Presses whatever there is, on two consoles in the same rooms. Nothing may crash, and the pad may never be without a focus."""
+    seed = int(os.environ.get('SEED', time.time()))
+    chance, pages, count = random.Random(seed), set(), 0
+    keys = ['up', 'down', 'left', 'right'] * 3 + ['cross'] * 8 + ['circle', 'square', 'square', 'triangle', 'l', 'r', 'start', 'start', 'select']
+    with Server() as server, Game(server.url, 'Ada') as a, Game(server.url, 'Bo') as b:
+        end = time.time() + seconds
+        try:
+            while time.time() < end:
+                for g in (a, b):
+                    count += 1
+                    key = chance.choice(keys)
+                    # The official server is for people, so its button is never pressed.
+                    if chance.random() < .6: g.ask('key ' + ('down' if key == 'cross' and g.state()['focus'] == 'official' else key))
+                    elif ids := [id for id in g.ids() if id != 'official']: g.ask('tap ' + chance.choice(ids))
+                    if chance.random() < .1: g.ask('text ' + chance.choice(['x', 'room', '\u795e\u3005 \uc2e0 \u0416 \U0001f600', server.url]))
+                    if chance.random() < .1: g.ask('wait 700')
+                    state = g.state()
+                    pages.add(state['page'])
+                    assert not state['isByKeys'] or state['focus'] or not g.ids(), state
+        except Exception as problem:
+            raise AssertionError(f'With SEED={seed}, after {count} steps: {problem}') from problem
+    return f'{count} steps on {len(pages)} pages, seed {seed}'
+
+
+ALL = [training_keys, training_touch, private, duel, melee, replays, cup, cards, gating, monkey]
 if __name__ == '__main__':
     SHOTS.mkdir(parents=True, exist_ok=True)
     names = sys.argv[1:] or [test.__name__ for test in ALL]

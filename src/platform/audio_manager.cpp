@@ -1,8 +1,8 @@
 #include "audio/audio_manager.hpp"
 #include <algorithm>
-#include <cstring>
 #include <dirent.h>
 #include <psp2/audioout.h>
+#include "audio/adpcm.hpp"
 #include "net/read_file.hpp"
 #include "platform/log.hpp"
 #include "platform/paths.hpp"
@@ -33,21 +33,19 @@ const std::vector<int16_t>& AudioManager::load(const std::string& name) {
         std::lock_guard<std::mutex> guard(lock_);
         if (const auto found = sounds_.find(name); found != sounds_.end()) return found->second;
     }
-    const std::string data = readFile(GODFIELD_ASSETS "audio/" + name + ".pcm");
-    if (data.empty()) logLine("No sound %s", name.c_str());
-    std::vector<int16_t> samples(data.size() / 2);
-    memcpy(samples.data(), data.data(), samples.size() * 2);
+    std::vector<int16_t> samples = unpackSound(readFile(GODFIELD_ASSETS "audio/" + name + ".wav"));
+    if (samples.empty()) logLine("No sound %s", name.c_str());
     std::lock_guard<std::mutex> guard(lock_);
     return sounds_.try_emplace(name, std::move(samples)).first->second; // the other thread can have been faster
 }
 
-/** All 7 MB in the background, because reading one takes longer than a frame. */
+/** All 7 MB in the background, because reading and unpacking one takes longer than a frame. */
 void AudioManager::loadAll() {
     std::vector<std::string> names;
     if (DIR* folder = opendir(GODFIELD_ASSETS "audio")) {
         while (const dirent* entry = readdir(folder)) {
             const std::string name = entry->d_name;
-            if (name.ends_with(".pcm")) names.push_back(name.substr(0, name.size() - 4));
+            if (name.ends_with(".wav")) names.push_back(name.substr(0, name.size() - 4));
         }
         closedir(folder);
     }

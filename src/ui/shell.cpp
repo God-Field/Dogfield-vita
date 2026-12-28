@@ -54,7 +54,8 @@ void App::drawFrame() {
     ui_.setInBar(true);
     if (canGoBack() && ui_.take(KEY_CANCEL)) later([this] { goBack(); });
     if (ui_.take(KEY_SELECT)) later([this] { toggleBible(); });
-    if (canGoBack()) ui_.hint(KEY_CANCEL, "back");
+    const bool isCancelUsed = std::any_of(ui_.hints.begin(), ui_.hints.end(), [](const auto& hint) { return hint.first == KEY_CANCEL; });
+    if (canGoBack() && !isCancelUsed) ui_.hint(KEY_CANCEL, "back");
     ui_.hint(KEY_SELECT, "reference");
     ui_.setInBar(false);
     drawHints();
@@ -129,7 +130,12 @@ void App::drawTopBar() {
     }
     if (page_ == Page::Room && isPrivate_ && !room_.users.empty() && barTool("log", chat_.isHidden ? "chat-hidden" : "chat-all", dialog_ && dialog_->name == "chat")) later([this] { openChat(); });
     if (isCupGame() && cup_.cup && barTool("bracket", "ranking", dialog_ && dialog_->name == "bracket")) later([this] { toggleBracket(); });
-    if (hasPill && barTool("miracles", "miracles", view_.table == BattleView::Table::Miracles)) view_.toggleTable(BattleView::Table::Miracles);
+    if (hasPill) {
+        // In a replay the button plays and pauses.
+        const bool hasButton = page_ == Page::Room && !dialog_;
+        if (barTool("miracles", "miracles", view_.table == BattleView::Table::Miracles) || (hasButton && ui_.take(KEY_TRIANGLE))) view_.toggleTable(BattleView::Table::Miracles);
+        if (hasButton) ui_.hint(KEY_TRIANGLE, "miracles");
+    }
 }
 
 bool App::mainAction(const std::string& id, const Rect& box, const std::string& label, bool isEnabled, float size) {

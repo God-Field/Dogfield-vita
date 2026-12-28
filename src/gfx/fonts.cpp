@@ -27,7 +27,7 @@ bool isWide(char32_t c) {
     return (c >= 0x1100 && c <= 0x11FF) || (c >= 0x2E80 && c <= 0xD7FF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE6F) || (c >= 0xFF01 && c <= 0xFF60) || (c >= 0xFFE0 && c <= 0xFFE6) || (c >= 0x20000 && c <= 0x3FFFF);
 }
 
-static constexpr int FAMILIES = 5;
+static constexpr int FAMILIES = 5, BOLDENED = FAMILIES * 2; // added to the number of a regular face
 static const char* const FILES[FAMILIES] = {"sans", "jp", "kr", "sc", "tc"};
 
 /** A font of Asian letters, of which only parts are read. A FILE would ask the card for a kilobyte at a time. */
@@ -119,14 +119,16 @@ struct Fonts::Impl {
         Found& result = entry->second;
         result = {isBold, 0, 0.6f};
         for (int family : order) {
-            const int number = family * 2 + isBold;
-            FT_Face candidate = face(number);
-            const uint32_t index = candidate ? FT_Get_Char_Index(candidate, letter) : 0;
-            if (!index) continue;
-            FT_Fixed advance = 0;
-            FT_Get_Advance(candidate, index, FT_LOAD_NO_SCALE, &advance);
-            result = {number, index, static_cast<float>(advance) / static_cast<float>(candidate->units_per_EM)};
-            break;
+            // The bold files only have the letters of the game's own texts. Names of players are made bold here.
+            for (int number = family * 2 + isBold; number >= family * 2; --number) {
+                FT_Face candidate = face(number);
+                const uint32_t index = candidate ? FT_Get_Char_Index(candidate, letter) : 0;
+                if (!index) continue;
+                FT_Fixed advance = 0;
+                FT_Get_Advance(candidate, index, FT_LOAD_NO_SCALE, &advance);
+                result = {number + (isBold && number % 2 == 0 ? BOLDENED : 0), index, static_cast<float>(advance) / static_cast<float>(candidate->units_per_EM)};
+                return result;
+            }
         }
         return result;
     }
@@ -177,7 +179,7 @@ const Fonts::Line& Fonts::layout(std::string_view text, bool isBold) {
         const char32_t letter = nextLetter(text, at);
         if (letter < 0x20 || letter == 0x200B || letter == 0x200D || (letter >= 0xFE00 && letter <= 0xFE0F)) continue; // nothing to see
         const auto& found = impl_->find(letter == 0xA0 ? U' ' : letter, isBold);
-        FT_Face face = impl_->faces[found.face];
+        FT_Face face = impl_->faces[found.face % BOLDENED];
         if (last && lastFace == found.face && face && FT_HAS_KERNING(face)) {
             FT_Vector kerning{};
             FT_Get_Kerning(face, last, found.index, FT_KERNING_UNSCALED, &kerning);
@@ -194,10 +196,12 @@ const Fonts::Line& Fonts::layout(std::string_view text, bool isBold) {
 const Fonts::Glyph& Fonts::glyph(int number, uint32_t index, float size, int subpixel) {
     static const Glyph nothing;
     const auto pixels = static_cast<uint64_t>(std::clamp(size, 1.0f, 400.0f) * 16.0f + 0.5f); // sixteenths
-    const uint64_t key = pixels << 32 | static_cast<uint64_t>(index) << 8 | static_cast<uint64_t>(number) << 4 | static_cast<uint64_t>(subpixel);
+    const uint64_t key = pixels << 32 | static_cast<uint64_t>(index) << 8 | static_cast<uint64_t>(number) << 3 | static_cast<uint64_t>(subpixel);
     const auto [entry, isNew] = impl_->glyphs.try_emplace(key);
     Glyph& glyph = entry->second;
     if (!isNew) return glyph;
+    const bool isBoldened = number >= BOLDENED;
+    number %= BOLDENED;
     FT_Face face = impl_->face(number);
     if (!face) return nothing;
     const float exact = static_cast<float>(pixels) / 16.0f;
@@ -206,6 +210,11 @@ const Fonts::Glyph& Fonts::glyph(int number, uint32_t index, float size, int sub
         impl_->sizes[number] = exact;
     }
     if (FT_Load_Glyph(face, index, FT_LOAD_NO_BITMAP | FT_LOAD_TARGET_LIGHT)) return nothing;
+    if (isBoldened) { // as much as between the two weights of Noto Sans, to all sides
+        const auto across = static_cast<FT_Pos>(exact * 64 * 0.045f), down = static_cast<FT_Pos>(exact * 64 * 0.03f);
+        FT_Outline_EmboldenXY(&face->glyph->outline, across, down);
+        FT_Outline_Translate(&face->glyph->outline, -across / 2, -down / 2);
+    }
     if (subpixel) FT_Outline_Translate(&face->glyph->outline, subpixel * 64 / SUBPIXELS, 0);
     if (FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL)) return nothing;
     const FT_Bitmap& bitmap = face->glyph->bitmap;

@@ -118,16 +118,19 @@ void BattleView::useKeys() {
     if (!isOwnTurn) return;
     const auto& command = battle_->command();
     if (command.phase == CommandPhase::Purchase) {
+        ui_.hint(KEY_SQUARE, i18n_.game("doBuy"));
+        if (ui_.take(KEY_SQUARE)) return answer(true);
         ui_.hint(KEY_CANCEL, "close");
         if (ui_.take(KEY_CANCEL)) answer(false);
         return;
     }
-    ui_.hint(KEY_TRIANGLE, "send");
-    if (ui_.take(KEY_TRIANGLE)) submit();
+    ui_.hint(KEY_SQUARE, "send");
+    if (ui_.take(KEY_SQUARE)) submit();
+    // One step back at a time: first the cards return to the hand, and only then this leaves the battle.
     if (!command.chosenIndices.empty()) {
-        ui_.hint(KEY_SQUARE, "close");
+        ui_.hint(KEY_CANCEL, "close");
         // Without the first card nothing holds the others, except in a defense.
-        if (ui_.take(KEY_SQUARE)) while (!command.chosenIndices.empty()) {
+        if (ui_.take(KEY_CANCEL)) while (!command.chosenIndices.empty()) {
             const size_t before = command.chosenIndices.size();
             battle_->toggleHandCard(command.phase == CommandPhase::Attack ? command.chosenIndices.front() : command.chosenIndices.back());
             if (command.chosenIndices.size() >= before) break;
@@ -629,7 +632,6 @@ void BattleView::drawTile(const HandCard& card, int slot, const Rect& face, bool
         else if (isTrade) c.border(face, 0, 3, color::khaki);
     });
     if (state && canChoose) battle_->toggleHandCard(slot);
-    if (state.isOver && canChoose) ui_.hint(KEY_CONFIRM, card.isChosen ? "close" : "selection");
     if (card.cover != CardCover::Closed) {
         const auto* self = battle_->self();
         const ItemDefinition* item = (self && self->dead) || battle_->isOver() ? card.model : &shown;

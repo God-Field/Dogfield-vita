@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageMath, ImageOps
@@ -132,16 +132,39 @@ def pack(name: str, sprites: dict[str, Image.Image], manifest: dict):
     for key, image in sorted(sprites.items(), key=lambda item: (-item[1].height, item[0])):
         w, h = image.size
         if x + w + GAP > SHEET:
-            x, y, row = GAP, y + row + GAP, h
+            x, y, row = 0, y + row + GAP + -(row + GAP) % 8, h
         if y + h + GAP > SHEET:
-            sheets.append(Image.new("RGBA", (SHEET, SHEET)))
-            x, y, row = GAP, GAP, h
-        sheets[-1].paste(image, (x, y))
+            sheets.append(Image.new("RGBA", (SHEET, SHEET), (255, 255, 255, 0)))
+            x, y, row = 0, 0, h
+        # JPEG works in blocks of 8 pixels. No two sprites share one, and what is left of the last ones goes on as the sprite ends.
+        wide = Image.new("RGBA", (w + -w % 8, h + -h % 8))
+        wide.paste(image.crop((w - 1, 0, w, h)).resize((wide.width, h)), (0, 0))
+        wide.paste(image, (0, 0))
+        wide.paste(wide.crop((0, h - 1, wide.width, h)).resize((wide.width, wide.height - h)) if wide.height > h else wide.crop((0, 0, 0, 0)), (0, h))
+        cover = Image.new("L", wide.size)
+        cover.paste(image.getchannel("A"), (0, 0))
+        wide.putalpha(cover)
+        sheets[-1].paste(wide, (x, y))
         manifest[key] = {"sheet": f"{name}_{len(sheets) - 1}", "x": x, "y": y, "w": w, "h": h}
-        x += w + GAP
+        x += w + GAP + -(w + GAP) % 8
     for index, sheet in enumerate(sheets):
-        bottom = sheet.getbbox()[3] + GAP
-        sheet.crop((0, 0, SHEET, min(SHEET, bottom))).save(ASSETS / "gfx" / f"{name}_{index}.png")
+        bottom = sheet.getchannel("A").getbbox()[3] + GAP
+        save_sheet(sheet.crop((0, 0, SHEET, min(SHEET, bottom))), f"{name}_{index}")
+
+
+def save_sheet(sheet: Image.Image, name: str):
+    """The colours as JPEG, and the transparency as PNG. The art was compressed with losses before; these cannot be seen."""
+    sheet.convert("RGB").save(ASSETS / "gfx" / f"{name}.jpg", quality=92, subsampling=0, optimize=True)
+    sheet.getchannel("A").save(ASSETS / "gfx" / f"{name}.png", optimize=True)
+
+
+def rounded(image: Image.Image, part: float) -> Image.Image:
+    """With round corners, whose radius is a part of the height."""
+    mask = Image.new("L", (image.width * 8, image.height * 8))
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, mask.width - 1, mask.height - 1), image.height * part * 8, fill=255)
+    result = image.copy()
+    result.putalpha(ImageChops.multiply(image.getchannel("A"), mask.resize(image.size, Image.Resampling.BOX)))
+    return result
 
 
 def draw_icons(tmp: Path) -> dict[str, Image.Image]:
@@ -178,10 +201,10 @@ def build_graphics():
             loaded = pool.map(lambda path: Image.open(path).convert("RGBA"), paths)
             return {path.relative_to(images).with_suffix("").as_posix(): image for path, image in zip(paths, loaded)}
 
-    for old in (ASSETS / "gfx").glob("*.png"):
+    for old in (ASSETS / "gfx").iterdir():
         old.unlink()
     pack("cards", with_smaller(read("items")), manifest)
-    pack("guardians", with_smaller(read("guardians")), manifest)
+    pack("guardians", with_smaller({key: rounded(image, 0.06 if "/large/" in key else 0.2) for key, image in read("guardians").items()}), manifest)
     ui = with_smaller(read("curses", "elements"))
     ui |= with_smaller({name: Image.open(images / f"{name}.webp").convert("RGBA") for name in ("logo", "icon")})
     with tempfile.TemporaryDirectory() as tmp:
@@ -191,7 +214,7 @@ def build_graphics():
     screens = {webp.stem: Image.open(webp).convert("RGB") for webp in sorted((images / "screens").glob("*.webp"))}
     screens["room-tournament"] = in_colour(screens["room"], (255, 176, 80))  # as the mod's style.css has it
     for name, image in screens.items():
-        ImageOps.fit(image, STAGE, Image.Resampling.LANCZOS).save(ASSETS / "gfx" / f"screen_{name}.png")
+        save_sheet(ImageOps.fit(image, STAGE, Image.Resampling.LANCZOS).convert("RGBA"), f"screen_{name}")
         manifest[f"screens/{name}"] = {"sheet": f"screen_{name}", "x": 0, "y": 0, "w": STAGE[0], "h": STAGE[1]}
     (ASSETS / "gfx" / "manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
     print(f"Packed {len(manifest)} sprites")
@@ -199,6 +222,34 @@ def build_graphics():
 
 DEJAVU = "https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip"
 NOTO = "https://raw.githubusercontent.com/notofonts/noto-cjk/Sans2.004/Sans/SubsetOTF"
+
+
+def common_letters(charset: str) -> set[int]:
+    letters = set()
+    for code in range(0x80, 0x10000):
+        try:
+            encoded = chr(code).encode(charset)
+        except UnicodeEncodeError:
+            continue
+        if charset == "big5" and 0xC9 <= encoded[0] <= 0xF9:
+            continue  # its second level, the rare ones
+        if charset == "euc_kr" and 0x4E00 <= code < 0xA000:
+            continue  # the Chinese letters come from the other fonts
+        letters.add(code)
+    return letters | set(range(0xAC00, 0xD7A4)) if charset == "euc_kr" else letters
+
+
+def subset_font(source: Path, target: Path, letters: set[int]):
+    from fontTools import subset
+    from fontTools.ttLib import TTFont
+
+    options = subset.Options(layout_features=[], name_IDs=[], notdef_outline=True)
+    options.drop_tables += ["GSUB", "GPOS", "GDEF", "BASE", "VORG", "vmtx", "vhea"]
+    font = TTFont(source)
+    subsetter = subset.Subsetter(options)
+    subsetter.populate(unicodes=letters & set(font.getBestCmap()))
+    subsetter.subset(font)
+    font.save(target)
 
 
 def build_fonts():
@@ -227,21 +278,30 @@ def build_fonts():
     with zipfile.ZipFile(download(DEJAVU)) as archive:
         for name, target in {"DejaVuSans.ttf": "sans.ttf", "DejaVuSans-Bold.ttf": "sans-bold.ttf"}.items():
             (folder / target).write_bytes(archive.read(f"dejavu-fonts-ttf-2.37/ttf/{name}"))
-    for region in ("JP", "KR", "SC", "TC"):
+    # All of them would be two thirds of the package. The regular files keep the letters that the standards of their region have in
+    # daily use. The bold ones only keep those of the game's texts, and the app makes the others bold itself.
+    own = {letter for path in [*(PUBLIC / "i18n").glob("*.json"), ROOT / "src" / "ui" / "texts.cpp"] for letter in path.read_text(encoding="utf-8")}
+    jobs = []
+    for region, charset in {"JP": "shift_jis", "KR": "euc_kr", "SC": "gb2312", "TC": "big5"}.items():
         for weight in ("Regular", "Bold"):
             file = download(f"{NOTO}/{region}/NotoSans{region}-{weight}.otf")
-            shutil.copyfile(file, folder / (region.lower() + ("-bold" if weight == "Bold" else "") + ".otf"))
-    print(f"Copied {len(list(folder.iterdir()))} fonts")
+            letters = {ord(letter) for letter in own} | (common_letters(charset) if weight == "Regular" else set())
+            jobs.append((file, folder / (region.lower() + ("-bold" if weight == "Bold" else "") + ".otf"), letters))
+    with ProcessPoolExecutor(4) as pool:
+        list(pool.map(subset_font, *zip(*jobs)))
+    print(f"Made {len(list(folder.iterdir()))} fonts")
 
 
 def build_audio():
     (ASSETS / "audio").mkdir(parents=True, exist_ok=True)
 
     def convert(mp3: Path):
-        # The rate of the Vita's mixer, so that nothing is resampled while playing.
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(mp3), "-ac", "1", "-ar", "48000", "-f", "s16le",
-                        str(ASSETS / "audio" / f"{mp3.stem}.pcm")], check=True, stdin=subprocess.DEVNULL)
+        # The rate of the Vita's mixer, so that nothing is resampled while playing, and 4 bits for each sample.
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(mp3), "-ac", "1", "-ar", "48000", "-c:a", "adpcm_ima_wav", "-f", "wav",
+                        str(ASSETS / "audio" / f"{mp3.stem}.wav")], check=True, stdin=subprocess.DEVNULL)
 
+    for old in (ASSETS / "audio").iterdir():
+        old.unlink()
     sounds = sorted((PUBLIC / "audio").glob("*.mp3"))
     with ThreadPoolExecutor(8) as pool:
         list(pool.map(convert, sounds))
@@ -272,11 +332,47 @@ def build_livearea():
     icon = Image.new("RGBA", (128, 128), "#55bb99")
     icon.alpha_composite(Image.open(images / "icon.webp").convert("RGBA").resize((128, 128), Image.Resampling.LANCZOS))
     save(icon, SCE_SYS / "icon0.png")
-    save(ImageOps.fit(home, (840, 500), Image.Resampling.LANCZOS), contents / "bg.png")
-    gate = ImageOps.fit(home, (280, 158), Image.Resampling.LANCZOS)
-    small = ImageOps.contain(logo, (250, 130), Image.Resampling.LANCZOS)
-    gate.alpha_composite(small, ((280 - small.width) // 2, (158 - small.height) // 2))
-    save(gate, contents / "startup.png")
+
+    def shadow(canvas: Image.Image, picture: Image.Image, at: tuple[int, int], strength: float = 0.45):
+        """The picture with a soft shadow under it."""
+        dark = Image.new("RGBA", canvas.size)
+        dark.paste((0, 70, 50, 255), (at[0], at[1] + 5), picture.getchannel("A").point(lambda a: int(a * strength)))
+        canvas.alpha_composite(dark.filter(ImageFilter.GaussianBlur(6)))
+        canvas.alpha_composite(picture, at)
+
+    def plate(size: tuple[int, int], radius: int, color: str) -> Image.Image:
+        return rounded(Image.new("RGBA", size, color), radius / size[1])
+
+    # The page behind the bubble: the logo over the gate, which the console puts in the middle, and the game modes under it.
+    page = ImageOps.fit(home, (840, 500), Image.Resampling.LANCZOS)
+    title = ImageOps.contain(logo, (440, 142), Image.Resampling.LANCZOS)
+    shadow(page, title, ((840 - title.width) // 2, 12))
+    strip = plate((500, 84), 42, "#009070")
+    strip.alpha_composite(plate((492, 76), 38, "#eeffee"), (4, 4))
+    with tempfile.TemporaryDirectory() as tmp:
+        icons = draw_icons(Path(tmp))
+    for index, name in enumerate(("training", "private", "duel", "open-melee", "tournament")):
+        icon = icons[f"icons/mode-{name}"].resize((52, 52), Image.Resampling.LANCZOS)
+        colored = Image.new("RGBA", icon.size, "#009070")
+        colored.putalpha(icon.getchannel("A"))
+        strip.alpha_composite(colored, (36 + index * 94, 16))
+    shadow(page, strip, (170, 384))
+    save(page, contents / "bg.png")
+
+    sword = Image.open(images / "icon.webp").convert("RGBA")
+    gate = plate((280, 158), 16, "#009070")
+    gate.alpha_composite(plate((272, 150), 13, "#eeffee"), (4, 4))
+    gate.alpha_composite(rounded(ImageOps.fit(sword, (264, 142), Image.Resampling.LANCZOS, centering=(0.5, 0.45)), 0.07), (8, 8))
+    ground = Image.new("RGBA", gate.size, "#009070")  # these pictures cannot be clear
+    ground.alpha_composite(gate)
+    save(ground, contents / "startup.png")
+
+    # What the console shows until the app draws: the first page without its form.
+    splash = Image.new("RGBA", (960, 544), "#009070")
+    splash.alpha_composite(ImageOps.fit(home, (960, 464), Image.Resampling.LANCZOS), (0, 48))
+    large = ImageOps.contain(logo, (590, 190), Image.Resampling.LANCZOS)
+    shadow(splash, large, ((960 - large.width) // 2, (544 - large.height) // 2))
+    save(splash, SCE_SYS / "pic0.png")
     print("Made the LiveArea pictures")
 
 

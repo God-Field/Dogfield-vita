@@ -60,13 +60,13 @@ void Ui::begin(float dtMs) {
             settleFocus();
             const auto own = std::find_if(lastAreas_.begin(), lastAreas_.end(), [this](const Area& area) { return area.id == focusId_; });
             if (hasFocus_ && own != lastAreas_.end() && own->hasSides) sideways_ = dx;
-            else moveFocus(dx, 0);
+            else moveFocus(dx, 0, in.pressed(KEY_LEFT | KEY_RIGHT));
         } else if (dy) moveFocus(0, dy);
     }
     for (auto& [id, scroll] : scrolls_) scroll.isSeen = false; // until it is drawn again
 }
 
-void Ui::moveFocus(int dx, int dy) {
+void Ui::moveFocus(int dx, int dy, bool canWrap) {
     settleFocus();
     if (!hasFocus_) return;
     const Rect& from = focusBox_;
@@ -84,6 +84,14 @@ void Ui::moveFocus(int dx, int dy) {
         // Sideways it stays in its row if there is one.
         const float score = std::max(0.0f, ahead) + beside * (dx ? 6.0f : 3.0f) + offCenter * 0.3f;
         if (!best || score < bestScore) best = &area, bestScore = score;
+    }
+    // From the end of a row it goes on at the other end, but not while the button is only held.
+    if (!best && dx && canWrap) for (const auto& area : lastAreas_) {
+        if (!area.isFocusable || area.isInBar || area.layer != topLayer_ || area.id == focusId_) continue;
+        const Rect& to = area.box;
+        if (to.cy() < from.y || to.cy() > from.bottom()) continue;
+        const float score = to.cx() * static_cast<float>(dx);
+        if (score < from.cx() * static_cast<float>(dx) && (!best || score < bestScore)) best = &area, bestScore = score;
     }
     if (best) {
         focusId_ = best->id;
@@ -107,6 +115,7 @@ void Ui::settleFocus() {
     const Area* found = nullptr;
     const auto isOpen = [this](const Area& area) { return area.isFocusable && (area.layer == topLayer_ || area.isInBar); };
     if (hasFocus_) for (const auto& area : lastAreas_) if (area.id == focusId_ && isOpen(area)) found = &area;
+    if (!hasFocus_ && topLayer_ == 0) for (const auto& area : lastAreas_) if (isOpen(area) && area.id == returnId_) found = &area;
     if (!found) for (const auto& area : lastAreas_) if (isOpen(area) && area.isPreferred && !found) found = &area;
     if (!found) {
         // What is nearest to where it was, and on a new screen the first one that is not in a bar
@@ -122,12 +131,16 @@ void Ui::settleFocus() {
         focusId_ = found->id;
         focusBox_ = found->box;
         hasFocus_ = true;
+        returnId_.clear();
     } else hasFocus_ = false;
 }
 
 void Ui::enter(const std::string& screen) {
     if (screen == screen_) return;
+    if (hasFocus_ && isByKeys_) focusOf_[screen_] = focusBelow_.empty() ? focusId_ : focusBelow_.front();
     screen_ = screen;
+    const auto known = focusOf_.find(screen);
+    returnId_ = known == focusOf_.end() ? "" : known->second;
     hasFocus_ = false;
     focusBelow_.clear();
     pressId_.clear();

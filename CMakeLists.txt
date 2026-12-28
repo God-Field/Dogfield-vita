@@ -55,11 +55,12 @@ else()
 
     # The whole app, which draws into pictures and is played by commands. scripts/play.sh runs it.
     find_package(Freetype REQUIRED)
+    find_library(JPEG jpeg REQUIRED)
     find_library(PNG png16 REQUIRED) # CMake's own search also wants the headers of zlib
     file(GLOB PC_SOURCES CONFIGURE_DEPENDS src/gfx/*.cpp src/ui/*.cpp src/host/*.cpp)
     list(FILTER PC_SOURCES EXCLUDE REGEX "src/host/main.cpp$")
     add_library(app STATIC ${PC_SOURCES})
-    target_link_libraries(app PUBLIC core Freetype::Freetype ${PNG})
+    target_link_libraries(app PUBLIC core Freetype::Freetype ${PNG} ${JPEG})
     target_compile_options(app PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
     target_precompile_headers(app PRIVATE third_party/json.hpp <functional> <string> <vector>)
     add_executable(godfield_pc src/host/main.cpp)

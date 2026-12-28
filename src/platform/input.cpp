@@ -38,10 +38,12 @@ void InputState::update(float dtMs) {
         | key(SCE_CTRL_TRIANGLE, KEY_TRIANGLE) | key(SCE_CTRL_SQUARE, KEY_SQUARE)
         | key(SCE_CTRL_UP, KEY_UP) | key(SCE_CTRL_DOWN, KEY_DOWN) | key(SCE_CTRL_LEFT, KEY_LEFT) | key(SCE_CTRL_RIGHT, KEY_RIGHT)
         | key(SCE_CTRL_LTRIGGER, KEY_L) | key(SCE_CTRL_RTRIGGER, KEY_R) | key(SCE_CTRL_START, KEY_START) | key(SCE_CTRL_SELECT, KEY_SELECT);
-    if (leftX < -0.5f) now |= KEY_LEFT;
-    if (leftX > 0.5f) now |= KEY_RIGHT;
-    if (leftY < -0.5f) now |= KEY_UP;
-    if (leftY > 0.5f) now |= KEY_DOWN;
+    // The stick counts in the direction it is moved most, and stays there until it is nearly back, or it would trigger twice.
+    const float across = std::fabs(leftX), down = std::fabs(leftY);
+    const float most = std::max(across, down);
+    if (stickKey_ ? most < 0.4f : most < 0.6f) stickKey_ = 0;
+    else if (const uint32_t to = across > down ? (leftX < 0 ? KEY_LEFT : KEY_RIGHT) : leftY < 0 ? KEY_UP : KEY_DOWN; !stickKey_ || std::fabs(across - down) > 0.2f) stickKey_ = to;
+    now |= stickKey_;
 
     SceTouchData touch{};
     sceTouchPeek(SCE_TOUCH_PORT_FRONT, &touch, 1);

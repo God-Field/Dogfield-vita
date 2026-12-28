@@ -155,15 +155,15 @@ class Game:
                 cards = [card for card in self.state()['battle']['hand'] if card['canChoose'] and not card['isChosen'] and card['name']]
                 if not cards: break
                 act(cards[0]['id'])
-            if by_keys: self.key('triangle')
+            if by_keys: self.key('square')
             else: self.tap('command')
         self.do('wait 300')
         battle = self.state().get('battle')
         if battle and battle['isOwnTurn'] and battle['phase'] != 'purchase':
             # Something was not allowed. A prayer or taking the hit always is.
-            self.key('square')
+            if any(card['isChosen'] for card in battle['hand']): self.key('circle') # or it would leave
             self.do('wait 1600')
-            self.key('triangle')
+            self.key('square')
         self.do('wait 300')
         return True
 

@@ -9,7 +9,7 @@ The port started from `Godfield-3ds` and has its `src/game`, `src/net` and `test
 | Rules, cards, texts, battles | `src/game` | The same files |
 | Servers, live updates | `src/net` | The same, with standard threads instead of those of libctru |
 | Settings and accounts | `src/net/config`, `save_file` | The same, in `ux0:data/godfield-vita/` |
-| Pictures | 64x64 cards, atlases of tex3ds | Original sizes (80x80 cards, 300x300 guardians), PNG sheets |
+| Pictures | 64x64 cards, atlases of tex3ds | Original sizes (80x80 cards, 300x300 guardians), sheets with the colours as JPEG and the transparency as PNG |
 | Drawing | `painter`, `assets` on citro2d | `src/gfx/canvas`: transforms, clips, boxes, outlined and coloured text. One backend on vita2d, one for the PC |
 | Sound | `ndsp` | `src/audio`: 16 voices at 48 kHz |
 | Input | `src/ui/input` | Buttons, sticks, touch, the Vita's keyboard |
@@ -36,7 +36,9 @@ They are drawn in the pixels of the screen, 960x544, in the colours of the web c
 
 ## To know
 
-- Asian letters come from the fonts in the console's firmware. Vita3K shows boxes for them until its firmware font package is installed.
+- Asian letters come from Noto Sans, cut down by `tools/build_assets.py` to those in daily use. The bold files only have the letters of the game's texts; `src/gfx/fonts.cpp` makes others bold. Very rare letters are missing.
+- OpenSSL of the VitaSDK finds no random numbers on a real console ("Insufficient randomness"), though it does in Vita3K. `src/net/http_client.cpp` gives it those of the console.
+- Vita3K sometimes misses a letter that was just drawn into a font sheet.
 - `vita2d` draws at the next `vita2d_end_drawing`. Call `vita2d_wait_rendering_done` before freeing a texture or a font.
 - Link pthread once, and whole. `-pthread` from pkg-config links it twice and fails.
 - `src/platform/inet_pton.cpp` must stay: without it curl leaves the server's name out of the TLS greeting, and HTTPS fails with "handshake failure".

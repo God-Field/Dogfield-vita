@@ -7,7 +7,13 @@
 #include <curl/curl.h>
 #include <openssl/err.h>
 #include <openssl/pem.h>
+#include <openssl/rand.h>
 #include <openssl/ssl.h>
+#ifdef __vita__
+#include <algorithm>
+#include <psp2/kernel/rng.h>
+#include "platform/log.hpp"
+#endif
 #include "net/read_file.hpp"
 #include "platform/paths.hpp"
 
@@ -18,7 +24,34 @@ thread_local bool HttpClient::wasUnsent = false;
 thread_local std::string HttpClient::lastTiming;
 #endif
 
+#ifdef __vita__
+/**
+ * The numbers of the console itself. OpenSSL's build for the Vita asks for them too, but forgets to take them, and then looks for
+ * /dev/urandom. On a real console every connection ended with "Insufficient randomness".
+ */
+static int randomBytes(unsigned char* to, int count) {
+    for (int done = 0; done < count;) {
+        const int part = std::min(count - done, 64); // more is refused
+        if (const int result = sceKernelGetRandomNumber(to + done, static_cast<SceSize>(part)); result < 0) {
+            logLine("sceKernelGetRandomNumber failed: 0x%08x", result);
+            return 0;
+        }
+        done += part;
+    }
+    return 1;
+}
+
+static void useOwnRandom() {
+    static const RAND_METHOD method{
+        [](const void*, int) { return 1; }, randomBytes, [] {}, [](const void*, int, double) { return 1; }, randomBytes, [] { return 1; }};
+    if (!RAND_set_rand_method(&method)) logLine("OpenSSL refuses the random numbers");
+}
+#endif
+
 void HttpClient::initGlobal() {
+#ifdef __vita__
+    useOwnRandom();
+#endif
     curl_global_init(CURL_GLOBAL_ALL);
 }
 

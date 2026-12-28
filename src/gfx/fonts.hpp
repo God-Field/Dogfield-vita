@@ -27,7 +27,7 @@ public:
         int left = 0, top = 0;                   // from the pen and the baseline
     };
     /** A letter with its place, for a size of 1. */
-    struct Placed { int face; uint32_t index; float x; };
+    struct Placed { int face; uint32_t index; float x; }; // a face beyond the files is made bold
     struct Line {
         std::vector<Placed> letters;
         float width = 0.0f;

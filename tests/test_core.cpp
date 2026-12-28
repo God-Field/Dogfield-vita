@@ -1,6 +1,7 @@
 #include <cassert>
 #include <fstream>
 #include <iostream>
+#include "audio/adpcm.hpp"
 #include "game/types.hpp"
 #include "game/catalog.hpp"
 #include "game/card_summary.hpp"
@@ -209,8 +210,21 @@ static void testImages() {
     assert(!decodeImage("", 16, 16) && !decodeImage("<html>", 16, 16));
 }
 
+/** The sounds unpack to the end, and files that are none do no harm. */
+static void testSounds() {
+    const std::string file = readFile("assets/audio/die.wav");
+    const auto samples = unpackSound(file);
+    assert(samples.size() > 48000 && samples.size() < 480000);
+    int loudest = 0;
+    for (const int sample : samples) loudest = std::max(loudest, std::abs(sample));
+    assert(loudest > 3000);
+    for (size_t size = 0; size < 3000; size += 7) unpackSound(file.substr(0, size));
+    assert(unpackSound("").empty() && unpackSound(std::string(200, 'x')).empty());
+}
+
 int main() {
     testImages();
+    testSounds();
     testTurnTimeout();
     testMods();
     std::cout << "1. Loading assets/i18n/en.json & ja.json...\n";

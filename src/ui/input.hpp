@@ -35,6 +35,7 @@ struct InputState {
 
 private:
     float untilRepeatMs_ = 0.0f;
+    uint32_t stickKey_ = 0; // the direction of the left stick
     /** Finds what changed since the last frame. */
     void apply(uint32_t keys, bool isTouched, float x, float y, float dtMs);
 };
