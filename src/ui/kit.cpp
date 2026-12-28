@@ -157,6 +157,71 @@ void Kit::guardianBubble(float x, float y, const std::string& guardian) {
     guardianIcon(guardian, "medium", {x + 5, y + 13, 80, 64});
 }
 
+Rect Kit::infoFrame(const Rect& box, const std::string& title, uint32_t color) {
+    c.round(box, 10, ui.theme.page);
+    const Rect art = infoArt(box);
+    const float left = art.right() + 6, w = box.right() - 6 - left, headH = std::round(art.h * 0.36f);
+    const Rect head{left, art.y, w, headH}, body{left, head.bottom() + 3, w, art.bottom() - head.bottom() - 3};
+    c.round(head, {0, 6, 0, 0}, color::mintPale);
+    c.round(body, {0, 0, 6, 0}, color::mintPale);
+    c.fit(title, {head.x + 8, head.y, w - 14, head.h}, {headH * 0.66f, color, true, Align::Left});
+    return body.inset(8, 4);
+}
+
+void Kit::infoText(const Rect& box, const std::string& markup, uint32_t color) {
+    if (markup.empty()) return;
+    const auto lines = Canvas::parse(markup);
+    for (float size = 20;; size -= 1) {
+        const auto wrapped = c.wrap(lines, box.w, size, false);
+        const float lineH = size * 1.25f, h = lineH * static_cast<float>(wrapped.size());
+        if (h > box.h && size > 11) continue;
+        c.paragraph(wrapped, {box.x, box.y + std::max(0.0f, (box.h - h) / 2), box.w, h}, {size, color, false, Align::Left}, lineH);
+        return;
+    }
+}
+
+void Kit::itemInfo(const Rect& box, const ItemDefinition& item) {
+    const uint32_t color = itemColor(item);
+    const ItemSummary words = summarizeItem(item, i18n, {});
+    const bool hasPrice = item.price > 0, hasCost = !hasPrice && item.cost > 0;
+    const std::string price = hasPrice ? fillField(i18n.game("priceCP"), "price", std::to_string(item.price)) : hasCost ? fillField(i18n.game("costMP"), "mp", std::to_string(item.cost)) : "";
+    const Rect body = infoFrame(box, item.name, color), art = infoArt(box);
+    itemArt(item, art);
+    if (!price.empty()) { // on the corner of the picture, so that the name has its line for itself
+        const float pillW = std::max(46.0f, c.width(price, 20, true) + 16);
+        const Rect pill{art.right() - pillW - 4, art.bottom() - 34, pillW, 30};
+        c.round(pill, 15, hasCost ? color::periwinkle : color::yellowPale);
+        c.border(pill, 15, 1, hasCost ? color::lavender : color::khaki);
+        c.text(price, pill, {20, hasCost ? color::lavender : color::text, true});
+    }
+    // Some have a picture of their element and a strong line, some a weak one under it, and some only a text.
+    const bool hasPrimary = !words.primary.empty() || !item.element.empty(), hasSecondary = !words.secondary.empty();
+    float y = body.y;
+    if (hasPrimary) {
+        const float h = hasSecondary || !words.markup.empty() ? body.h * 0.56f : body.h, icon = std::min(h, 32.0f);
+        if (!item.element.empty()) elementIcon(item.element, {body.x, y + (h - icon) / 2, icon, icon});
+        const float left = item.element.empty() ? 0 : icon + 6;
+        c.fit(words.primary, {body.x + left, y, body.w - left, h}, {std::min(30.0f, h * 0.85f), color, true, Align::Left});
+        y += h;
+    }
+    const Rect rest{body.x, y, body.w, body.bottom() - y};
+    if (hasSecondary) c.fit(words.secondary, rest, {std::min(20.0f, rest.h * 0.8f), color, false, Align::Left});
+    else infoText(rest, words.markup, color);
+}
+
+void Kit::curseInfo(const Rect& box, const std::string& curse) {
+    const Rect body = infoFrame(box, i18n.curseName(curse), curseColor(curse)), art = infoArt(box);
+    const float h = art.w / 1.875f;
+    curseIcon(curse, "medium", {art.x, art.cy() - h / 2, art.w, h});
+    infoText(body, i18n.curseDesc(curse), curseColor(curse));
+}
+
+void Kit::guardianInfo(const Rect& box, const std::string& guardian) {
+    const Rect body = infoFrame(box, i18n.guardianName(guardian), guardianColor(guardian)), art = infoArt(box);
+    guardianIcon(guardian, "medium", {art.x, art.cy() - art.w * 0.4f, art.w, art.w * 0.8f});
+    if (i18n.has("guardianDescriptions", guardian)) infoText(body, i18n.guardianDesc(guardian), guardianColor(guardian));
+}
+
 void Kit::gf(const Rect& box, std::optional<int> value, float size, float edge, uint32_t edgeColor) {
     c.round(box, box.h / 2, value ? ui.theme.mint : ui.theme.brand);
     if (edge > 0) c.border(box, box.h / 2, edge, edgeColor);

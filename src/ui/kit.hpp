@@ -56,11 +56,19 @@ public:
     void itemBubble(float x, float y, const ItemDefinition& item, const ItemDisplay& display = {}, bool isDisguised = false);
     void curseBubble(float x, float y, const std::string& curse);
     void guardianBubble(float x, float y, const std::string& guardian);
+    /** The same words in a box of any size: the picture takes its height, and the letters grow with the room they have. */
+    void itemInfo(const Rect& box, const ItemDefinition& item);
+    void curseInfo(const Rect& box, const std::string& curse);
+    void guardianInfo(const Rect& box, const std::string& guardian);
 
     /** The amount of G.F. that ends a battle, or "none", in a pill. */
     void gf(const Rect& box, std::optional<int> value, float size, float edge, uint32_t edgeColor);
 
 private:
+    /** Returns the place of the words under the title. */
+    Rect infoFrame(const Rect& box, const std::string& title, uint32_t color);
+    void infoText(const Rect& box, const std::string& markup, uint32_t color);
+    static Rect infoArt(const Rect& box) { return {box.x + 6, box.y + 6, box.h - 12, box.h - 12}; }
     void bubbleFrame(float x, float y, const std::string& title, uint32_t color, const std::string& markup, float markupWidth);
 };
 

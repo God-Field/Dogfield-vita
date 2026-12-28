@@ -84,15 +84,16 @@ void BattleView::draw(const Scene& scene, float height) {
         if (scene.drawResult) scene.drawResult();
     }
     drawGauge(gauge);
+    // Beside the hand it fills the corner. Under the names it is as high as they allow, and as wide as they are.
+    const float handEnd = hand.x + static_cast<float>(look.columns) * look.step + 6;
+    const int fighters = static_cast<int>(battle_->fighters().size()), rows = fighters > 4 ? (fighters + 1) / 2 : fighters;
+    const float infoH = std::clamp(roster.h - static_cast<float>(rows) * 62, Kit::BUBBLE_H, 124.0f);
+    const Rect info = isBesideHand ? Rect{handEnd, hand.y, roster.right() - handEnd, hand.h - 8} : Rect{roster.x, roster.bottom() - infoH, roster.w, infoH};
     if (battle_->hasStarted()) {
-        drawRoster({roster.x, roster.y, roster.w, isBesideHand ? roster.h : roster.h - Kit::BUBBLE_H - 6});
+        drawRoster({roster.x, roster.y, roster.w, isBesideHand ? roster.h : roster.h - infoH - 6});
         if (hasHand) drawHand(hand, look);
     }
-    if (preview_) {
-        Canvas::Saved saved(c);
-        c.translate(roster.x + (roster.w - Kit::BUBBLE_W) / 2, isBesideHand ? hand.y + (hand.h - Kit::BUBBLE_H) / 2 : roster.bottom() - Kit::BUBBLE_H);
-        preview_();
-    }
+    if (preview_) preview_(info);
     scene_ = nullptr;
 }
 
@@ -632,7 +633,7 @@ void BattleView::drawTile(const HandCard& card, int slot, const Rect& face, bool
     if (card.cover != CardCover::Closed) {
         const auto* self = battle_->self();
         const ItemDefinition* item = (self && self->dead) || battle_->isOver() ? card.model : &shown;
-        explain(state, [this, item] { kit_.itemBubble(0, 0, *item); });
+        explain(state, [this, item](const Rect& place) { kit_.itemInfo(place, *item); });
     }
     if (card.cover == CardCover::None) openingMs_.erase(card.key);
     else drawGift(face, card.cover == CardCover::Opening ? easeOut((openingMs_[card.key] += ui_.dt()) / (250 * battle_->pace())) : 0);
@@ -702,7 +703,7 @@ BattleView::CursesLook BattleView::cursesLook(const Fighter& fighter, const Rect
     const int count = static_cast<int>(fighter.curses.size());
     if (count == 0) return {};
     CursesLook look;
-    look.rows = count > 3 ? 2 : 1;
+    look.rows = count > 4 && box.w <= 200 && line > 30 ? 3 : count > 3 ? 2 : 1; // a narrow tile has to leave room for the name
     look.columns = (count + look.rows - 1) / look.rows;
     look.icon = std::min(box.w > 200 ? 36.0f : 24.0f, ((line - 3) / static_cast<float>(look.rows) - 1) * 1.875f);
     look.w = static_cast<float>(look.columns) * (look.icon + 2);
@@ -784,7 +785,7 @@ void BattleView::drawFighter(const Fighter& fighter, const Rect& box) {
         for (size_t i = 0; i < miracles.size(); ++i) {
             const Rect place{left + static_cast<float>(i) * step, box.bottom() - size - 2, size, size};
             kit_.itemArt(*miracles[i], place);
-            explain(ui_.area(id + "miracle " + std::to_string(i), place, small), [this, item = miracles[i]] { kit_.itemBubble(0, 0, *item); });
+            explain(ui_.area(id + "miracle " + std::to_string(i), place, small), [this, item = miracles[i]](const Rect& place) { kit_.itemInfo(place, *item); });
         }
         return;
     }
@@ -792,7 +793,7 @@ void BattleView::drawFighter(const Fighter& fighter, const Rect& box) {
     if (!fighter.guardian.empty()) {
         const Rect place{box.x + 5, box.y + 3, line * 1.2f, line * 0.96f};
         kit_.guardianIcon(fighter.guardian, "small", place);
-        explain(ui_.area(id + "guardian", place, small), [this, guardian = fighter.guardian] { kit_.guardianBubble(0, 0, guardian); });
+        explain(ui_.area(id + "guardian", place, small), [this, guardian = fighter.guardian](const Rect& place) { kit_.guardianInfo(place, guardian); });
     }
     const CursesLook look = cursesLook(fighter, box, line);
     const float left = (line < box.h ? box.right() : box.x + box.w * 0.46f) - 7 - look.w, rowH = look.icon / 1.875f + 1;
@@ -801,7 +802,7 @@ void BattleView::drawFighter(const Fighter& fighter, const Rect& box) {
         const int column = static_cast<int>(i) % look.columns, row = static_cast<int>(i) / look.columns;
         const Rect place{left + static_cast<float>(column) * (look.icon + 2), box.y + 2 + (line - rowH * static_cast<float>(look.rows)) / 2 + static_cast<float>(row) * rowH, look.icon, rowH - 1};
         kit_.curseIcon(curse, "small", place);
-        explain(ui_.area(id + curse, place, small), [this, curse] { kit_.curseBubble(0, 0, curse); });
+        explain(ui_.area(id + curse, place, small), [this, curse](const Rect& place) { kit_.curseInfo(place, curse); });
     }
     if (fighter.confusionCount > 0) c.border(box, 12, 4, color::orange);
 }

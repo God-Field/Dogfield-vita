@@ -50,12 +50,12 @@ private:
     std::string alert_;
     float alertMs_ = 0;
 
-    std::function<void()> preview_; // the card that explains what has the focus
+    std::function<void(const Rect&)> preview_; // the card that explains what has the focus
 
     struct Label { std::string text; uint32_t color = 0, ground = 0, edge = 0; };
     std::optional<Label> labelOf(const HandCard& card, bool isTrade) const;
 
-    void explain(const Ui::State& state, std::function<void()> draw) { if (state.isOver) preview_ = std::move(draw); }
+    void explain(const Ui::State& state, std::function<void(const Rect&)> draw) { if (state.isOver) preview_ = std::move(draw); }
     bool isTurnOf(CommandPhase phase) const { return battle_->isOwnTurn() && battle_->command().phase == phase; }
     /** Whether the player puts a command together. */
     bool isChoosing() const { return isTurnOf(CommandPhase::Attack) || isTurnOf(CommandPhase::Defense); }
