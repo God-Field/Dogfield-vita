@@ -101,15 +101,16 @@ void BattleView::draw(const Scene& scene, float height) {
 void BattleView::useKeys() {
     const bool isOwnTurn = battle_->isOwnTurn();
     if (isOwnTurn && !wasOwnTurn_ && ui_.isByKeys()) {
-        // The turn begins at the hand, and an offer at its answer.
+        // The turn begins at a card that can be used, the one looked at if possible, and an offer at its answer.
         if (battle_->command().phase == CommandPhase::Purchase) ui_.focus("buy");
-        else if (ui_.focused().rfind("card ", 0) != 0) {
-            const int count = static_cast<int>(battle_->hand().size());
-            ui_.focus("command"); // when no card can be used
-            for (int i = 0; i < count; ++i) if (battle_->canChooseHandCard(i)) {
-                ui_.focus("card " + std::to_string(battle_->hand()[i].key));
-                break;
+        else {
+            std::string first = "command"; // when no card can be used
+            bool isAtUsable = false;
+            for (int i = static_cast<int>(battle_->hand().size()) - 1; i >= 0; --i) if (battle_->canChooseHandCard(i)) {
+                first = "card " + std::to_string(battle_->hand()[i].key);
+                isAtUsable |= ui_.focused() == first;
             }
+            if (!isAtUsable) ui_.focus(first);
         }
     }
     wasOwnTurn_ = isOwnTurn && ui_.isByKeys(); // also when the player takes up the buttons in the middle of it
