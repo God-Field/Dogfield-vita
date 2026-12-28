@@ -10,6 +10,7 @@
 #include "gfx/canvas.hpp"
 #include "net/http_client.hpp"
 #include "net/save_file.hpp"
+#include "platform/kernel_objects.hpp"
 #include "platform/log.hpp"
 #include "platform/network.hpp"
 #include "platform/system.hpp"
@@ -50,6 +51,7 @@ int main() {
 
     gf::startNetwork();
     gf::HttpClient::initGlobal();
+    gf::logLine("%d locks after the network", gf::kernelObjects().alive);
     gf::Canvas canvas;
     const bool isReady = gf::gpu::init() && canvas.init();
     gf::AudioManager audio;
@@ -84,7 +86,8 @@ int main() {
             if (took > 16000) ++slow;
             if (took > worst) worst = took, worstPage = app->ui().screen();
             if (now - since > 10000000) {
-                gf::logLine("%.1f frames a second, %.1f ms each, %d slow, worst %.1f ms on page %s", frames * 1e6 / static_cast<double>(now - since), static_cast<double>(busy) / frames / 1000, slow, static_cast<double>(worst) / 1000, worstPage.c_str());
+                const auto locks = gf::kernelObjects();
+                gf::logLine("%.1f frames a second, %.1f ms each, %d slow, worst %.1f ms on page %s, %d locks, %d refused", frames * 1e6 / static_cast<double>(now - since), static_cast<double>(busy) / frames / 1000, slow, static_cast<double>(worst) / 1000, worstPage.c_str(), locks.alive, locks.refused);
                 since = now, busy = worst = 0, frames = slow = 0;
             }
         }

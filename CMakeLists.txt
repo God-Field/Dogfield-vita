@@ -30,8 +30,14 @@ if(VITA)
     add_executable(godfield ${APP_SOURCES})
     target_include_directories(godfield SYSTEM PRIVATE "$ENV{VITASDK}/arm-vita-eabi/include/freetype2")
     target_compile_options(godfield PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
+    set(KERNEL_LIMIT "" CACHE STRING "Refuse more locks than this, as a real console does at about 2000. For tests in an emulator.")
+    if(KERNEL_LIMIT)
+        target_compile_definitions(godfield PRIVATE GODFIELD_KERNEL_LIMIT=${KERNEL_LIMIT})
+    endif()
     target_link_libraries(godfield PRIVATE core vita2d freetype png jpeg z bz2 m
         -Wl,--wrap=inet_pton
+        -Wl,--wrap=sceKernelCreateSema,--wrap=sceKernelDeleteSema,--wrap=sceKernelCreateMutex,--wrap=sceKernelDeleteMutex
+        -Wl,--wrap=sceKernelCreateEventFlag,--wrap=sceKernelDeleteEventFlag
         -Wl,--whole-archive pthread -Wl,--no-whole-archive # its parts find each other only when all of it is there
         SceDisplay_stub SceGxm_stub SceCommonDialog_stub SceAppUtil_stub SceCtrl_stub SceTouch_stub SceAudio_stub ScePvf_stub ScePgf_stub
         SceNet_stub SceNetCtl_stub SceSysmodule_stub ScePower_stub SceAppMgr_stub SceAppMgr_stub SceLibKernel_stub)

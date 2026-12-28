@@ -12,6 +12,7 @@
 #ifdef __vita__
 #include <algorithm>
 #include <psp2/kernel/rng.h>
+#include "platform/kernel_objects.hpp"
 #include "platform/log.hpp"
 #endif
 #include "net/read_file.hpp"
@@ -27,7 +28,7 @@ thread_local std::string HttpClient::lastTiming;
 #ifdef __vita__
 /**
  * The numbers of the console itself. OpenSSL's build for the Vita asks for them too, but forgets to take them, and then looks for
- * /dev/urandom. On a real console every connection ended with "Insufficient randomness".
+ * /dev/urandom.
  */
 static int randomBytes(unsigned char* to, int count) {
     for (int done = 0; done < count;) {
@@ -145,8 +146,8 @@ static size_t writeToString(void* ptr, size_t size, size_t nmemb, void* userdata
 }
 
 /**
- * Whom to trust, for all connections together. OpenSSL reading the file by itself for each of them took long, and failed on a
- * real console: "error adding trust anchors".
+ * Whom to trust, for all connections together. OpenSSL reading the file by itself for each of them took long. See
+ * platform/openssl_locks.cpp for what so many certificates did to a real console.
  */
 struct Trust {
     X509_STORE* store = X509_STORE_new();
@@ -259,6 +260,10 @@ HttpResponse HttpClient::request(
     }
     if (res != CURLE_OK) {
         resp.error = !distrust.empty() ? distrust : reason[0] ? reason : curl_easy_strerror(res);
+#ifdef __vita__
+        const auto locks = kernelObjects();
+        logLine("%s %s: %s (curl %d, %d locks, %d refused)", method.c_str(), url.substr(0, url.find('?')).c_str(), resp.error.c_str(), res, locks.alive, locks.refused);
+#endif
     }
     curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &resp.statusCode);
     long sentBytes = 0;

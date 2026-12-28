@@ -21,6 +21,8 @@ scripts/test.sh       # tests the game on the PC against real servers, by button
 scripts/emulator.sh   # runs the build in Vita3K
 ```
 
+A real console refuses an app more than about 2000 locks (semaphores, mutexes, event flags), and Vita3K does not. A build with `cmake -DKERNEL_LIMIT=2000` refuses them too, and `VPK=<file> scripts/emulator.sh` runs it. The log counts them: about 50 are normal.
+
 `scripts/build.sh --assets` converts the pictures, sounds and texts again after a change in `vendor/Dogfield`.
 `. scripts/env.sh` puts all tools into the current shell.
 
@@ -30,7 +32,7 @@ It needs [HENkaku or h-encore](https://vita.hacks.guide).
 
 1. Copy `build/vita/godfield-vita.vpk` over with VitaShell and install it.
 2. Run `scripts/server.sh` on the PC. In the app choose Custom Server and enter `http://<address of the PC>:8787`.
-3. For later builds, install the [vitacompanion](https://github.com/devnoname120/vitacompanion) plugin. `scripts/deploy.sh <address of the Vita>` then sends the new program and starts it, and `--all` sends the assets too.
+3. For later builds, install the [vitacompanion](https://github.com/devnoname120/vitacompanion) plugin. `scripts/deploy.sh <address of the Vita>` then sends the new program and starts it, and `--all` sends the assets too. `scripts/deploy.sh <address of the Vita> --log` shows the log of the app.
 
 With WSL the Vita only reaches the server when WSL uses mirrored networking or Windows forwards port 8787.
 

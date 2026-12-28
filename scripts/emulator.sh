@@ -16,7 +16,7 @@ card="$home/data/Vita3K/Vita3K/ux0"
 app="$card/app/GODF00001"
 mkdir -p "$card/user"
 rm -rf "$app"
-python -m zipfile -e build/vita/godfield-vita.vpk "$app"
+python -m zipfile -e "${VPK:-build/vita/godfield-vita.vpk}" "$app"
 export XDG_DATA_HOME="$home/data" XDG_CONFIG_HOME="$home/config" XDG_CACHE_HOME="$home/cache"
 echo "The log of the app: $card/data/godfield-vita/log.txt"
 exec "$home/squashfs-root/AppRun" --frontend sdl -B Vulkan "$@" -r GODF00001
