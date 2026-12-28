@@ -49,6 +49,7 @@ public:
         bool repeats = false; // while the button is held
         bool isReading = false; // resting a finger on it shows something and does not press it
         bool isPreferred = false; // has the focus first
+        bool hasSides = false; // left and right change it instead of moving the focus, see `sideways`
     };
     struct State {
         bool isClicked = false;
@@ -82,6 +83,11 @@ public:
     /** All of it. `draw` gets the colours right for the state. */
     State button(const std::string& id, const Rect& box, const Options& options, const std::function<void()>& draw);
 
+    /** -1 or 1 when left or right was pressed while this has the focus. */
+    int sideways(const std::string& id) const { return isFocused(id) && isActive() ? sideways_ : 0; }
+    /** The finger does something else than to press what it is on. */
+    void cancelPress() { pressId_.clear(); overId_.clear(); }
+
     /** Whether a button of the console was pressed, which only one place gets to know. */
     bool take(uint32_t key, bool repeats = false);
     uint32_t taken = 0;
@@ -92,7 +98,7 @@ public:
     void scrollTo(const std::string& id, float offset);
 
     /** What a button of the console does here, for the margin of the screen. */
-    void hint(uint32_t key, const std::string& text) { hints.emplace_back(key, text); }
+    void hint(uint32_t key, const std::string& text) { if (isActive()) hints.emplace_back(key, text); }
     std::vector<std::pair<uint32_t, std::string>> hints;
 
     void play(const char* sound) { audio.play(sound); }
@@ -105,7 +111,7 @@ public:
         Rect box, clip; // on the screen
         float radius = 0;
         int layer = 0;
-        bool isInBar = false, isFocusable = true, isPreferred = false;
+        bool isInBar = false, isFocusable = true, isPreferred = false, hasSides = false;
     };
     const std::vector<Area>& areas() const { return lastAreas_; }
 
@@ -120,6 +126,7 @@ private:
     std::string focusId_;
     bool hasFocus_ = false, isByKeys_ = false, isKeyPress_ = false, isKeyRepeat_ = false;
     Rect focusBox_;
+    int sideways_ = 0;
     std::vector<std::string> focusBelow_; // of the layers under this one
 
     std::string pressId_; // under the finger since it came down

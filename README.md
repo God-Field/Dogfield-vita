@@ -2,9 +2,13 @@
 
 A native client for [Dogfield](https://github.com/God-Field/Dogfield) and God Field, in C++20 with vita2d. It shares its rules, network code and tests with `Godfield-3ds`.
 
-The whole game is here: Training, Hidden Melee, Royal Duel, chat, the Bible, settings and credits, in the look of the desktop web client on the full width of the screen. It plays on the official server and on any Dogfield server. With a server that has the mods, Open Melee, Tournament, Replays, the choice of mods and the cards they add appear as well, and nowhere else.
+The whole game is here: Training, Hidden Melee, Royal Duel, chat, the Bible, settings and credits, with pages made for the screen and the buttons of the Vita. It plays on the official server and on any Dogfield server.
 
-It was tested on the PC and in Vita3K, but not on a console yet, and not on the official server.
+The app is a client, like the one for the 3DS: which mods are on is up to the server, or to somebody who owns the room on the web. With a server that has them, Open Melee, Tournament, Replays and the cards of its mods appear, and nowhere else.
+
+The branch `desktop-ui` has the earlier version, in the look of the desktop web client and with the choice of mods.
+
+It was tested on the PC and in Vita3K. On the official server that was a lobby and a Training battle from the PC version. On a console only an earlier build ran so far.
 
 ## Start
 
@@ -34,7 +38,7 @@ Settings, accounts and `log.txt` are in `ux0:data/godfield-vita/`.
 
 ## Buttons
 
-Everything can also be touched. The upper bar shows what the buttons do at the moment.
+Everything can also be touched. The bar under the page, or in a battle the upper one, shows what the buttons do at the moment.
 
 | Button | |
 | --- | --- |
@@ -42,8 +46,8 @@ Everything can also be touched. The upper bar shows what the buttons do at the m
 | Cross / Circle | Press / back (the other way round where the console is set so) |
 | Start | The main button of the page |
 | Select | The Bible, where L and R turn the pages |
-| Triangle, Square | In a battle: play the chosen cards, take them back. In a lobby Triangle writes a message |
-| L, R | In a battle: the target. In a replay: one turn back or on, with Triangle for pause and Square for the speed |
+| Triangle, Square | In a battle: play the chosen cards, take them back. In a lobby Triangle writes a message, and Square shows the chat |
+| L, R | In the menu: the game mode, which a swipe turns too. In a battle: the target. In a replay: one turn back or on, with Triangle for pause and Square for the speed |
 | Right stick | Scrolls |
 
 Saved replays are in `ux0:data/godfield-vita/replays/`. Files copied there can be opened from the list of replays.
@@ -58,7 +62,7 @@ Saved replays are in `ux0:data/godfield-vita/replays/`. Files copied there can b
 | `src/gfx`, `src/audio` | Drawing and sound mixer. No Vita headers |
 | `src/platform` | What only the Vita has: GPU, sound output, buttons, keyboard, power |
 | `src/host` | The same for the PC: draws into PNG files and obeys commands, for the tests |
-| `tests/ui` | `scenarios.py` plays whole battles, `compare.py` puts pictures beside those of the web client |
+| `tests/ui` | `scenarios.py` plays whole battles, `tour.py` takes pictures of all pages |
 | `tools/build_assets.py` | Turns Dogfield's files into `assets/` and `sce_sys/` |
 | `vendor/Dogfield` | The original, at the commit named in `scripts/setup.sh` |
 

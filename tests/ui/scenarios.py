@@ -3,7 +3,7 @@ import sys, threading
 from game import *
 
 SHOTS = ROOT / 'build/shots'
-CARD_MODS = ['storm', 'poison', 'moon-amulet', 'house-rules', 'bot-spawner']
+CARD_MODS = ['storm', 'poison', 'moon-amulet', 'house-rules', 'bot-spawner', 'starting-cards']
 
 
 def together(*jobs):
@@ -24,8 +24,21 @@ def enter(g, by_keys=False):
     g.do('wait 300')
 
 
+def choose(g, mode, by_keys=False):
+    """Turns the ring of modes until this one is in front, and enters it."""
+    modes = g.state()['menu']
+    for _ in modes:
+        front = next(area['id'] for area in g.ask('areas') if area['id'].startswith('mode ') and area['isFocusable'])
+        if front == 'mode ' + mode: break
+        if by_keys: g.reach(front), g.key('right')
+        else: g.do('drag 600 250 380 250 150')
+        g.do('wait 500')
+    else: raise AssertionError(f'{mode} does not come to the front, but {front}')
+    (g.press if by_keys else g.tap)('mode ' + mode)
+
+
 def join(g, password):
-    g.tap('mode private')
+    choose(g, 'private')
     g.do(f'text {password}')
     g.tap('text', 'submit')
     g.until('/isRoomKnown', True)
@@ -38,11 +51,10 @@ def training(by_keys):
         enter(g, by_keys)
         assert g.state()['menu'] == ['training', 'private', 'duel'] or set(g.state()['menu']) == {'training', 'private', 'duel'}, g.state()['menu']
         assert 'replays' not in g.ids()
-        act('mode training')
+        choose(g, 'training', by_keys)
         g.until('/isRoomKnown', True)
-        assert 'mods' not in g.ids()
-        act('count', 'count 3')
-        act('tiebreak', 'gf 0')  # or bots go on for long after the player is dead
+        act('count 3')
+        act('gf 0')  # or bots go on for long after the player is dead
         act('start')
         g.until('/battle/hasStarted', True, 15000)
         assert len(g.state()['battle']['fighters']) == 3
@@ -67,7 +79,6 @@ def private():
         together(lambda: enter(a), lambda: enter(b, True))
         join(a, 'den'), join(b, 'den')
         a.until('/users', 2)
-        assert 'mods' not in a.ids()
         a.tap('team 1'), a.until('/entries', 1)
         b.press('team 1'), b.until('/entries', 2)
         a.do('wait 200')
@@ -79,8 +90,8 @@ def private():
         a.until('/log', ['Bo: Good luck'])
         a.do('wait 1500'), a.shot(SHOTS / 'chat.png')
         a.tap('log'), a.do('wait 100'), a.shot(SHOTS / 'log.png'), a.tap('log')
-        a.tap('lock room', 'lock'), a.do('wait 300'), a.shot(SHOTS / 'lock.png'), a.key('circle')
-        a.tap('tiebreak'), a.shot(SHOTS / 'tiebreak.png'), a.tap('gf 1'), a.do('wait 400')
+        a.tap('lock room'), a.do('wait 300'), a.shot(SHOTS / 'lock.png'), a.tap('lock room')
+        a.tap('tiebreak'), a.shot(SHOTS / 'tiebreak.png'), a.tap('gf 0'), a.do('wait 400')
         a.tap('start')
         for g in (a, b): g.until('/battle/hasStarted', True, 15000), g.do('speed 5')
         together(lambda: a.play_battle(70, False), lambda: b.play_battle(70, True))
@@ -97,9 +108,8 @@ def private():
 def duel():
     with Server([]) as server, Game(server.url, 'Ada') as a, Game(server.url, 'Bo') as b:
         together(lambda: enter(a), lambda: enter(b, True))
-        a.tap('mode duel'), b.press('mode duel')
+        choose(a, 'duel'), choose(b, 'duel', True)
         a.do('wait 500'), a.shot(SHOTS / 'duel.png')
-        a.tap('ranking'), a.do('wait 500'), a.shot(SHOTS / 'ranking.png'), a.tap('ranking')
         a.tap('start'), b.press('start')
         for g in (a, b): g.until('/battle/hasStarted', True, 20000), g.do('speed 5')
         together(lambda: a.play_battle(70, False), lambda: b.play_battle(70, True))
@@ -115,7 +125,7 @@ def melee():
         together(lambda: enter(a), lambda: enter(b, True))
         a.shot(SHOTS / 'menu-mods.png')
         if 'open-melee' not in a.state()['menu']: raise AssertionError(a.state()['menu'])
-        a.tap('mode open-melee'), b.press('mode open-melee')
+        choose(a, 'open-melee'), choose(b, 'open-melee', True)
         a.do('wait 300'), a.tap('new room'), a.do('text Den'), a.tap('text', 'submit')
         a.until('/isRoomKnown', True)
         b.until('/rooms', 1, 12000)
@@ -132,9 +142,9 @@ def melee():
 def replays():
     with Server() as server, Game(server.url) as g:
         enter(g, True)
-        g.press('mode training'), g.until('/isRoomKnown', True), g.press('tiebreak', 'gf 1', 'start')
+        choose(g, 'training', True), g.until('/isRoomKnown', True), g.press('gf 0', 'start')
         g.until('/battle/hasStarted', True, 15000), g.do('speed 5')
-        g.play_battle(60, True)
+        g.play_battle(110, True)
         g.do('speed 1', 'wait 1500'), g.shot(SHOTS / 'over-replay.png')
         g.press('watch again'), g.until('/page', 'replay')
         g.key('r'), g.key('r'), g.do('wait 700'), g.shot(SHOTS / 'replay.png')
@@ -149,7 +159,7 @@ def replays():
         g.press('replays'), g.until('/replays', 1), g.shot(SHOTS / 'replays.png')
         g.press('mine'), g.do('wait 500'), g.until('/replays', 1)
         g.press(next(id for id in g.ids() if id.startswith('replay '))), g.until('/page', 'replay')
-        g.do('touch 420 532'), g.do('wait 200')  # the slider
+        g.do('touch 420 516'), g.do('wait 200')  # the slider
         assert g.state()['replay']['position'] > 1, g.state()['replay']
         g.key('circle'), g.until('/page', 'replays')
         g.press('open file'), g.do('wait 100'), g.shot(SHOTS / 'files.png')
@@ -160,11 +170,9 @@ def replays():
 def cup():
     with Server() as server, Game(server.url) as g:
         enter(g, True)
-        if 'tournament' not in g.state()['menu']:
-            g.press('settings'), g.do('wait 500'), g.shot(SHOTS / 'settings.png'), g.press('show tournament'), g.key('circle'), g.do('wait 300')
-        g.press('mode tournament'), g.do('text cup'), g.press('text'), g.press('submit')
+        choose(g, 'tournament', True), g.do('text cup'), g.press('text'), g.press('submit')
         g.until('/isRoomKnown', True), g.do('wait 300')
-        g.press('team 0'), g.until('/entries', 1), g.shot(SHOTS / 'cup-lobby.png'), g.press('start')
+        g.press('team 0'), g.until('/entries', 1), g.shot(SHOTS / 'cup-lobby.png'), g.press('tiebreak', 'gf 0'), g.do('wait 400'), g.press('start')
         g.do('wait 1500')
         if 'ready' in g.ids(): g.shot(SHOTS / 'cup-ready.png'), g.press('ready')
         g.ask('sounds')
@@ -192,36 +200,50 @@ def cup():
 
 
 def cards():
-    """Cards that a mod adds: seen, explained and played."""
-    with Server([*CARD_MODS, 'open-melee']) as server, Game(server.url) as g:
-        enter(g)
-        g.tap('mode training'), g.until('/isRoomKnown', True)
-        g.press('mods'), g.do('wait 200')
-        for mod in CARD_MODS: g.press('mod ' + mod)
-        g.shot(SHOTS / 'mods-on.png'), g.press('update mods'), g.do('wait 1000')
-        assert set(CARD_MODS) <= set(g.state()['mods']), g.state()
-        g.key('select'), g.do('wait 200')
+    """Cards of mods that somebody on the web chose for the room: seen, explained and played."""
+    with Server() as server, Game(server.url, 'Ada') as a, Game(server.url, 'Bo') as b:
+        web = Web(server)
+        web.create('private', 'cards', CARD_MODS)
+        for g in (a, b): enter(g)
+        # A full hand of 18 from the start
+        added = ['storm/thunder-rod', 'poison/poison-dagger', 'storm/lightning-jar', 'poison/antidote', 'moon-amulet/moon-amulet', 'storm/rubber-boots']
+        Web.of(server, a).request('functions/starting-cards:choose', {'data': added * 3})
+        for g in (a, b): join(g, 'cards')
+        assert set(CARD_MODS) <= set(a.state()['mods']), a.state()
+        assert 'shuffle' not in a.ids() and 'start' not in a.ids()  # only for the owner
+        a.key('select'), a.do('wait 200')
         for page in ('elements', 'curses', 'gadgets', 'sundries', 'guardians'):
-            g.tap('page ' + page), g.do('wait 100'), g.shot(SHOTS / f'bible-{page}.png')
-        g.key('select')
+            a.tap('pages', 'page ' + page), a.do('wait 100'), a.shot(SHOTS / f'bible-{page}.png')
+        a.key('select')
+        web.act('leave-room'), a.until('/users', 2), a.do('wait 500')  # the next one is the owner now, and the mods stay
+        a.press('tiebreak', 'gf 4'), a.do('wait 400')
         end, seen, played = time.time() + 70, set(), set()
+
+        def look():
+            battle = a.state().get('battle')
+            if not battle or not battle['isOwnTurn']: return
+            for card in battle['hand']:
+                if not card['isAdded']: continue
+                if card['name'] not in seen:
+                    seen.add(card['name']), a.reach(card['id']), a.do('wait 60'), a.shot(SHOTS / f"card-{card['name'].replace(' ', '-')}.png")
+                if card['canChoose'] and not card['isChosen'] and battle['phase'] == 'attack' and not any(other['isChosen'] for other in battle['hand']): a.press(card['id'])
+            chosen = [card['name'] for card in a.state()['battle']['hand'] if card['isChosen'] and card['isAdded']]
+            if not chosen: return
+            a.key('triangle'), a.do('wait 300')
+            if not a.state()['battle']['isOwnTurn']: played.update(chosen)
+            else: a.key('square')
+
         while time.time() < end and len(played) < 2:
-            g.press('start'), g.until('/battle/hasStarted', True, 15000), g.do('speed 6')
-            while time.time() < end:
-                battle = g.state()['battle']
-                if battle['isOver']: break
-                for card in battle['hand']:
-                    if not card['isAdded'] or not battle['isOwnTurn']: continue
-                    if card['name'] not in seen:
-                        seen.add(card['name']), g.reach(card['id']), g.do('wait 60'), g.shot(SHOTS / f"card-{card['name'].replace(' ', '-')}.png")
-                    if card['canChoose'] and not card['isChosen'] and battle['phase'] == 'attack' and not any(other['isChosen'] for other in battle['hand']): g.press(card['id'])
-                chosen = [card['name'] for card in g.state()['battle']['hand'] if card['isChosen'] and card['isAdded']]
-                if chosen:
-                    g.key('triangle'), g.do('wait 300')
-                    if not g.state()['battle']['isOwnTurn']: played.update(chosen)
-                    else: g.key('square')
-                g.play_turn(True) or g.do('wait 60')
-            if g.state()['battle']['isOver']: g.press('reset'), g.do('wait 1500')
+            for g in (a, b): g.press('team 0')
+            a.until('/entries', 2), a.press('start')
+            for g in (a, b): g.until('/battle/hasStarted', True, 15000)
+            a.do('wait 6000'), a.shot(SHOTS / 'hand-18.png')
+            for g in (a, b): g.do('speed 6')
+            assert len(a.state()['battle']['hand']) >= 17, a.state()['battle']['hand']
+            while time.time() < end and not a.state()['battle']['isOver']:
+                look()
+                for g in (a, b): g.play_turn(True) or g.do('wait 40')
+            if a.state()['battle']['isOver']: a.press('reset'), a.do('wait 1500'), b.do('wait 100')
         assert played, f'seen {seen}'
         return f'seen {sorted(seen)}, played {sorted(played)}'
 
@@ -230,7 +252,7 @@ def gating():
     """Nothing of the mods is left on a server without them, nor on the official one."""
     with Server() as modded, Server([]) as plain, Game(modded.url) as g:
         enter(g)
-        assert {'open-melee'} <= set(g.state()['menu']) and 'replays' in g.ids()
+        assert {'open-melee', 'tournament'} <= set(g.state()['menu']) and 'replays' in g.ids()
         g.key('circle'), g.until('/page', 'home')
         g.do(f'text {plain.url}'), g.tap('address'), g.do('wait 300')
         enter(g)

@@ -13,14 +13,17 @@ The port started from `Godfield-3ds` and has its `src/game`, `src/net` and `test
 | Drawing | `painter`, `assets` on citro2d | `src/gfx/canvas`: transforms, clips, boxes, outlined and coloured text. One backend on vita2d, one for the PC |
 | Sound | `ndsp` | `src/audio`: 16 voices at 48 kHz |
 | Input | `src/ui/input` | Buttons, sticks, touch, the Vita's keyboard |
-| Pages | `src/ui/screen_*`, two screens | Written anew after `vendor/Dogfield/modern/src` |
-| Mods | — | Open Melee, Tournament, Replays, the choice of mods, added cards |
+| Pages | `src/ui/screen_*`, two screens | Written anew: what they do after `vendor/Dogfield/modern/src`, how they look for this screen |
+| Mods | — | Open Melee, Tournament, Replays, added cards |
 
 ## The pages
 
-They use the pixels and colours of the desktop web client: 1080x660 with bars of 30 above and below. Here the page is as high as there, and 1270 wide instead of 1080 (`STAGE_W`). What stands in the middle keeps its place (`SIDE`), and the rest shares the room: a wider board, longer names, 11 cards in a row of the hand instead of 9, 11 pictures in a row of the Bible.
+They are drawn in the pixels of the screen, 960x544, in the colours of the web client. The upper bar is 48 high, and the one with the buttons 32. In a battle that one is gone and its hints stand in the upper bar, see `App::stageH`.
 
-- Text is as small as on the web. That was chosen over larger text.
+- What a finger presses is about 50 pixels high or more, and text about 20. The bubbles of the cards keep the 300x90 of the web client, which is a third larger here than in `desktop-ui`.
+- The board of a battle keeps the places of the web client, 340x405 for each side, and is scaled to the room that is left. The hand is one row of cards up to 13, and two rows beyond that (`handLook`). Names stand in one, two or three columns.
+- Pictures of the game are only shown for what they mean there. The menu has icons of its own, in `MODE_ICONS` of `tools/build_assets.py`.
+- The app never sends `set-mods` nor settings. In the tests, `Web` in `tests/ui/game.py` does that for a room.
 - Everything that can be pressed goes through `Ui::area` or `Ui::button`, and so gets the focus of the buttons too.
 - Drawing and updating are one step. What replaces the page waits for its end with `later`, so a lambda given to it must hold copies and no references.
 - Mod features depend on `mods_`, the answer of the server. The official server and one without mods leave it empty.

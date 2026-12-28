@@ -24,7 +24,8 @@ public:
     void reset();
     /** The pictures behind the page and its bars. */
     void drawBackdrops(const BattleSession& battle, const std::string& room, const Rect& box);
-    void draw(const Scene& scene);
+    /** `height` is that of the page, whose width is the screen. */
+    void draw(const Scene& scene, float height);
 
     enum class Table { Stats, Miracles, Rating };
     Table table = Table::Stats;
@@ -58,8 +59,11 @@ private:
     bool isTurnOf(CommandPhase phase) const { return battle_->isOwnTurn() && battle_->command().phase == phase; }
     /** Whether the player puts a command together. */
     bool isChoosing() const { return isTurnOf(CommandPhase::Attack) || isTurnOf(CommandPhase::Defense); }
-    static float sideX(Side side) { return PAD + (side == Side::Right ? HALF : 0); }
+    static float sideX(Side side) { return side == Side::Right ? HALF : 0; }
 
+    static constexpr float TILE = 88, SMALL_TILE = 67, LIFT = 9, ROSTER_W = 330;
+    /** How the cards of the hand stand: in one row with their labels below, or when there are many in two rows with the labels on them. */
+    struct HandLook { int columns = 1, rows = 1; float tile = TILE, step = TILE + 6, height = TILE + LIFT + 26; };
     void drawBoard();
     void drawNameBadge(const Rect& box, const Fighter& fighter);
     void drawBoardCard(const BoardCard& card, Side side, float x, float y);
@@ -69,23 +73,29 @@ private:
     void drawCurseCard(const std::string& curse, float x, float y);
     void drawCoins(int amount, float x, float y);
     void drawStatBar(int team, const StatValues& values, float x, float y);
-    void drawGauge();
+    void drawGauge(const Rect& box);
+    void drawSendButton(const Rect& box, float x);
     void drawCommand();
     void drawExchange();
-    void drawHand();
-    void drawTile(const HandCard& card, int slot, float x, float y);
-    void drawGift(float x, float y, float open);
-    void drawRoster();
-    void drawFighter(const Fighter& fighter, float y, float unit);
-    void drawFighterName(const Fighter& fighter, float unit, float width, bool hasRealName);
+    void drawHand(const Rect& box, const HandLook& look);
+    void drawTile(const HandCard& card, int slot, const Rect& face, bool hasLabelInside);
+    void drawGift(const Rect& face, float open);
+    void drawRoster(const Rect& box);
+    void drawFighter(const Fighter& fighter, const Rect& box);
+    struct CursesLook { int columns = 0, rows = 0; float icon = 0, w = 0; };
+    CursesLook cursesLook(const Fighter& fighter, const Rect& box, float line) const;
+    void drawFighterBody(const Fighter& fighter, const Rect& box, float line);
     void submit();
     void answer(bool isBuying);
     void useKeys();
     static float cardOffset(int count, int index);
 
-    /** The screen is wider than the page of the web client. The board, the names and the hand share that. Each side of the board has 340 pixels there. */
-    static constexpr float BOARD_W = 800, BOARD_H = 405, HALF = BOARD_W / 2, PAD = (HALF - 340) / 2, NAME_W = 205, ROW_W = NAME_W + 205;
-    static constexpr int COLUMNS = 11; // of the hand, instead of 9
+    /**
+     * The board keeps the places of the web client, 340 pixels for each side, and is made as large as fits. The names stand beside it
+     * and the hand below, both in the pixels of the screen.
+     */
+    static constexpr float BOARD_W = 680, BOARD_H = 405, HALF = BOARD_W / 2;
+    HandLook handLook(int count, float width) const;
 };
 
 } // namespace gf

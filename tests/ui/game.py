@@ -1,5 +1,5 @@
 """Plays the PC version of the app by its buttons and its screen, against a server that starts for the test."""
-import json, os, shutil, socket, subprocess, tempfile, time, urllib.request
+import json, os, shutil, socket, subprocess, sys, tempfile, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -9,6 +9,13 @@ class Server:
     """A Dogfield server with data of its own. `mods` is a list, or None for those that are on by default."""
 
     def __init__(self, mods=None):
+        for attempt in range(3):
+            try: return self.start(mods)
+            except RuntimeError as problem:
+                # Another test can have taken the port in the meantime.
+                if attempt == 2 or 'EADDRINUSE' not in str(problem): raise
+
+    def start(self, mods):
         self.data = tempfile.mkdtemp()
         with socket.socket() as a, socket.socket() as b:
             a.bind(('127.0.0.1', 0)), b.bind(('127.0.0.1', 0))
@@ -35,6 +42,32 @@ class Server:
 
     def __enter__(self): return self
     def __exit__(self, *_): self.close()
+
+
+class Web:
+    """Somebody who plays elsewhere, and can do what this app leaves to others: choose the mods of a room."""
+
+    def __init__(self, server, name='Web'):
+        self.url, self.name = server.url, name
+        self.token = self.request('auth')['token']
+
+    @classmethod
+    def of(cls, server, game):
+        """The same person as in the app."""
+        web = cls.__new__(cls)
+        web.url, web.token = server.url, json.loads((Path(game.folder) / 'build/host-data/accounts.json').read_text())[server.url]['token']
+        return web
+
+    def request(self, path, data=None):
+        headers = {'Content-Type': 'application/json', **({'Authorization': 'Bearer ' + self.token} if path != 'auth' else {})}
+        request = urllib.request.Request(f'{self.url}/api/{path}', json.dumps(data or {}).encode(), headers, method='POST')
+        return json.loads(urllib.request.urlopen(request, timeout=10).read() or '{}')
+
+    def create(self, mode, password, mods, **settings):
+        self.room = {'mode': mode, 'roomId': self.request('functions/create-room', {'mode': mode, 'userName': self.name, 'password': password})['roomId']}
+        self.act('set-mods', mods=mods, settings=settings)
+
+    def act(self, action, **data): return self.request('functions/' + action, {**self.room, **data})
 
 
 class Game:

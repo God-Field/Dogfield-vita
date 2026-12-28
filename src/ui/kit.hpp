@@ -41,10 +41,9 @@ public:
     /** A box with one line of text. */
     Ui::State button(const std::string& id, const Rect& box, const std::string& label, const Look& look, bool isEnabled = true, const char* sound = "click", bool isPreferred = false);
     /** The large cream button that moves a room forward. */
-    Ui::State mainAction(const std::string& id, const Rect& box, const std::string& label, bool isEnabled = true, float size = 60, bool isPreferred = false);
-    Ui::State barButton(const std::string& id, const Rect& box, const std::string& icon, const std::string& label, const char* sound = "click");
+    Ui::State mainAction(const std::string& id, const Rect& box, const std::string& label, bool isEnabled = true, float size = 40, bool isPreferred = false);
     /** One line that opens the keyboard. */
-    Ui::State textField(const std::string& id, const Rect& box, const std::string& value, uint32_t edge, uint32_t ink, float size = 25, float width = 2);
+    Ui::State textField(const std::string& id, const Rect& box, const std::string& value, uint32_t edge, uint32_t ink, float size = 26, float width = 2);
 
     /** A picture, or until it is there a plate with the first letter of its name. */
     void art(const std::string& key, const std::string& name, uint32_t color, const Rect& box, float alpha = 1);

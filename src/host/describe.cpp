@@ -8,7 +8,7 @@ nlohmann::json App::describe() const {
     nlohmann::json all = {{"page", pages[static_cast<int>(page_)]}, {"dialog", dialog_ ? dialog_->name : ""}, {"isBibleOpen", isBibleOpen_}, {"status", status_}, {"focus", ui_.focused()},
         {"isByKeys", ui_.isByKeys()}, {"keyboard", keyboard_.isOpen()}, {"mode", roomMode_}, {"room", roomId_}, {"isRoomKnown", isRoomKnown_}, {"users", room_.users.size()}, {"entries", room_.entries.size()},
         {"mods", setup_.mods}, {"serverMods", mods_->ids}, {"isSignedIn", hasSignedIn_}, {"userId", net_.userId()}, {"rooms", openRooms_.size()}, {"replays", replays_.size()}, {"log", nlohmann::json::array()}};
-    for (const auto& mode : menuModes()) all["menu"].push_back(mode.key);
+    for (const auto& mode : modes_) all["menu"].push_back(mode.key);
     for (const auto& message : chat_.log()) all["log"].push_back(message.sender + ": " + message.text);
     for (const auto& [key, text] : ui_.hints) all["hints"].push_back({key, text});
     if (cup_.cup) all["cup"] = {{"hub", cup_.hub}, {"round", cup_.cup->currentRound()}, {"rounds", cup_.cup->rounds.size()}, {"isContestant", isContestant()}, {"isOver", cup_.cup->champion() != nullptr}};

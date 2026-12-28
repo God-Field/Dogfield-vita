@@ -41,7 +41,7 @@ void Ui::begin(float dtMs) {
             if (!scroll.isTouched || scroll.most <= 0) continue;
             if (!isDragging_ && std::fabs(in.touchY - startY_) > DRAG) isDragging_ = true;
             if (!isDragging_) continue;
-            const float by = -moved * 720.0f / SCREEN_H;
+            const float by = -moved;
             scroll.offset = scroll.target = std::clamp(scroll.offset + by, 0.0f, scroll.most);
             scroll.speed = scroll.speed * 0.5f + by / std::max(dtMs, 1.0f) * 0.5f;
         }
@@ -55,7 +55,13 @@ void Ui::begin(float dtMs) {
 
     if (isByKeys_) {
         const int dx = in.repeated(KEY_RIGHT) - in.repeated(KEY_LEFT), dy = in.repeated(KEY_DOWN) - in.repeated(KEY_UP);
-        if (dx || dy) moveFocus(dy ? 0 : dx, dy);
+        sideways_ = 0;
+        if (dx && !dy) {
+            settleFocus();
+            const auto own = std::find_if(lastAreas_.begin(), lastAreas_.end(), [this](const Area& area) { return area.id == focusId_; });
+            if (hasFocus_ && own != lastAreas_.end() && own->hasSides) sideways_ = dx;
+            else moveFocus(dx, 0);
+        } else if (dy) moveFocus(0, dy);
     }
     for (auto& [id, scroll] : scrolls_) scroll.isSeen = false; // until it is drawn again
 }
@@ -84,9 +90,9 @@ void Ui::moveFocus(int dx, int dy) {
         focusBox_ = best->box;
         const auto scroll = scrolls_.find(best->scroll);
         if (scroll != scrolls_.end() && !best->scroll.empty()) {
-            const float scale = 720.0f / SCREEN_H, room = 30;
+            const float room = 30;
             const Rect& view = scroll->second.view;
-            const float above = (view.y - best->box.y) * scale + room, below = (best->box.bottom() - view.bottom()) * scale + room;
+            const float above = view.y - best->box.y + room, below = best->box.bottom() - view.bottom() + room;
             if (above > 0) scroll->second.target = std::max(0.0f, scroll->second.offset - above);
             else if (below > 0) scroll->second.target = std::min(scroll->second.most, scroll->second.offset + below);
         }
@@ -134,7 +140,7 @@ Ui::State Ui::area(const std::string& id, const Rect& box, const Options& option
     State state;
     if (!options.isEnabled) return state;
     const Rect onScreen = c.onScreen(box);
-    areas_.push_back({id, scroll_, onScreen, c.clipped(), options.radius, layer_, isInBar_, options.isFocusable, options.isPreferred});
+    areas_.push_back({id, scroll_, onScreen, c.clipped(), options.radius, layer_, isInBar_, options.isFocusable, options.isPreferred, options.hasSides});
     if (!isActive()) return state;
     const bool isFocus = isByKeys_ && hasFocus_ && focusId_ == id && options.isFocusable;
     const bool isFinger = !isByKeys_ && overId_ == id;
@@ -188,7 +194,7 @@ float Ui::beginScroll(const std::string& id, const Rect& view, float contentHeig
     if (std::fabs(scroll.target - scroll.offset) < 0.5f) scroll.offset = scroll.target;
     saved_.push_back(new Canvas::Saved(c));
     c.clip(view);
-    const float offset = std::round(scroll.offset * SCREEN_H / 720) * 720 / SCREEN_H;
+    const float offset = std::round(scroll.offset);
     c.translate(0, -offset);
     scroll_ = id;
     return offset;
@@ -203,7 +209,7 @@ void Ui::endScroll() {
     // Where the page is, as a browser shows it
     const Scroll& scroll = found->second;
     Canvas::Saved saved(c);
-    const float x = scroll.view.right() - 5, h = scroll.view.h, part = std::max(24.0f, h * h / (h + scroll.most * SCREEN_H / 720));
+    const float x = scroll.view.right() - 5, h = scroll.view.h, part = std::max(24.0f, h * h / (h + scroll.most));
     const auto m = c.onScreen({0, 0, 1, 1}); // back to the pixels of the screen
     const auto toDesign = [&](const Rect& r) { return Rect{(r.x - m.x) / m.w, (r.y - m.y) / m.h, r.w / m.w, r.h / m.h}; };
     c.round(toDesign({x, scroll.view.y + (h - part) * scroll.offset / scroll.most, 4, part}), 3, rgb(0, 90));

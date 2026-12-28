@@ -42,6 +42,21 @@ PLAYER_ICONS = {
     "play": "M8 5v14l11-7z", "pause": "M6 19h4V5H6v14zm8-14v14h4V5h-4z", "previous": "M6 6h2v12H6zm3.5 6 8.5 6V6z",
     "next": "m6 18 8.5-6L6 6v12zM16 6v12h2V6h-2z", "download": "M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z",
 }
+# Drawn for this app: what the game modes look like in the menu.
+MODE_ICONS = {
+    # The head of a robot, because one plays against computers
+    "mode-training": '<path fill-rule="evenodd" d="M11 1.8a1.6 1.6 0 1 1 2 1.55V5.5h4A3.5 3.5 0 0 1 20.5 9v8a3.5 3.5 0 0 1-3.5 3.5H7A3.5 3.5 0 0 1 3.5 17V9A3.5 3.5 0 0 1 7 5.5h4V3.35A1.6 1.6 0 0 1 11 1.8z'
+        'M8.5 9.8a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 0 0 0-3.8zM15.5 9.8a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 0 0 0-3.8zM8 15.8v1.7h8v-1.7z"/><path d="M.8 10.5h1.7v5H.8zM21.5 10.5h1.7v5h-1.7z"/>',
+    # The key to a room with a password
+    "mode-private": '<path fill-rule="evenodd" d="M8 6a6 6 0 1 0 5.65 8H15.5v3h3.5v-3h1.5v2h3v-6H13.65A6 6 0 0 0 8 6zM8 9.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8z"/>',
+    # Two crossed swords
+    "mode-duel": '<path d="M2 2 5.6 2.6 16.9 13.9 13.9 16.9 2.6 5.6z"/><path fill="none" stroke="currentColor" stroke-width="2.1" d="M18.3 11.3 11.3 18.3M16 16 21.8 21.8"/>'
+        '<path d="M22 2 18.4 2.6 7.1 13.9 10.1 16.9 21.4 5.6z"/><path fill="none" stroke="currentColor" stroke-width="2.1" d="M5.7 11.3 12.7 18.3M8 16 2.2 21.8"/>',
+    # The world, whose rooms are open to everybody
+    "mode-open-melee": '<g fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9.8"/><ellipse cx="12" cy="12" rx="4.3" ry="9.8"/><path d="M2.2 12h19.6M3.7 7h16.6M3.7 17h16.6"/></g>',
+    # A cup
+    "mode-tournament": '<path fill-rule="evenodd" d="M6 2.5h12V4.5h4.5V7a5 5 0 0 1-4.9 5 6 6 0 0 1-4.4 3.4V18H17v3.5H7V18h3.8v-2.6A6 6 0 0 1 6.4 12 5 5 0 0 1 1.5 7V4.5H6zM6 6.5H3.5V7A3 3 0 0 0 6 9.9zM18 6.5v3.4A3 3 0 0 0 20.5 7V6.5z"/>',
+}
 ICON_SIZE = 96
 
 
@@ -132,6 +147,7 @@ def pack(name: str, sprites: dict[str, Image.Image], manifest: dict):
 def draw_icons(tmp: Path) -> dict[str, Image.Image]:
     source = (DOGFIELD / "src" / "ui" / "icons.ts").read_text(encoding="utf-8")
     pictures = {key: f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="{path}"/></svg>' for key, path in PLAYER_ICONS.items()}
+    pictures |= {key: f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">{shapes}</svg>' for key, shapes in MODE_ICONS.items()}
     for key, name in ICONS.items():
         match = re.search(rf"export const {name} = (\"(?:[^\"\\]|\\.)*\"|'[^']*')", source)
         if not match:

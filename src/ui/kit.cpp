@@ -70,33 +70,20 @@ Ui::State Kit::button(const std::string& id, const Rect& box, const std::string&
 Ui::State Kit::mainAction(const std::string& id, const Rect& box, const std::string& label, bool isEnabled, float size, bool isPreferred) {
     Look look;
     look.ground = color::creamYellow, look.ink = color::text, look.edge = 4, look.edgeColor = color::tan;
-    look.size = size, look.padding = 6;
+    look.size = size, look.padding = 14;
     const auto state = button(id, box, label, look, isEnabled, "click", isPreferred);
     if (!isEnabled) c.round(box, look.radius, rgb(0, 128));
     return state;
 }
 
-Ui::State Kit::barButton(const std::string& id, const Rect& box, const std::string& name, const std::string& label, const char* sound) {
-    Ui::Options options;
-    options.radius = 5;
-    options.sound = sound;
-    return ui.button(id, box, options, [&] {
-        const Rect face = box.inset(10, 3);
-        c.round(face, 5, ui.theme.mint);
-        if (label.empty()) return icon(name, {face.cx() - 15, box.cy() - 15, 30, 30}, ui.theme.brand);
-        icon(name, {face.x + 10, face.y, 24, 24}, ui.theme.brand);
-        c.fit(label, {face.x + 40, face.y, face.w - 80, 24}, {20, ui.theme.brand});
-    });
-}
-
 Ui::State Kit::textField(const std::string& id, const Rect& box, const std::string& value, uint32_t edge, uint32_t ink, float size, float width) {
     Ui::Options options;
-    options.radius = 5;
+    options.radius = 10;
     return ui.button(id, box, options, [&] {
-        c.round(box, 5, ui.theme.input);
-        if (width > 0) c.border(box, 5, width, edge);
+        c.round(box, 10, ui.theme.input);
+        if (width > 0) c.border(box, 10, width, edge);
         Canvas::Saved saved(c);
-        const Rect inner = box.inset(5 + width, 0);
+        const Rect inner = box.inset(12 + width, 0);
         c.clip(inner);
         // The end stays in sight, where somebody would go on.
         const float spare = std::max(0.0f, c.width(value, size, false) - inner.w);

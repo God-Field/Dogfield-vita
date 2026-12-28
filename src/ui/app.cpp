@@ -197,7 +197,6 @@ void App::handleNetEvent(const NetEvent& ev) {
         rankingTag_ = 0;
         ranking_.clear();
         if (!ev.ok) {
-            isRankingOpen_ = false;
             return setStatus(failure());
         }
         if (!ev.data.contains("records") || !ev.data["records"].is_array()) return;
@@ -240,18 +239,6 @@ void App::handleNetEvent(const NetEvent& ev) {
             if (ev.ok && ev.data.is_object()) record_ = {BASE_RATING + number("rating"), number("gameCount")};
         } else if (roomTags_.erase(ev.tag)) {
             const std::string& action = ev.actionOrPath;
-            if (takes(setModsTag_)) {
-                isWaiting_ = false;
-                if (ev.ok) {
-                    if (modChoice_ && baseOf(roomMode_) == "training") {
-                        config_.trainingMods[config_.activeServerKey()] = mods_->changesOf(roomMode_, *modChoice_);
-                        config_.save();
-                    }
-                    modChoice_.reset();
-                    if (dialog_ && dialog_->name == "mods") closeDialog();
-                } else setStatus(failure()); // the dialog stays open
-                return;
-            }
             if (ev.ok || page_ != Page::Room || isLeaving_) return;
             if (action == "start-game" || action == "reset-game") isStarting_ = false;
             if (action == "join-room" && isRefused) return leaveLostRoom(isRestoring_ ? "" : failure());
@@ -263,7 +250,7 @@ void App::handleNetEvent(const NetEvent& ev) {
     } else if (ev.type == NetEventType::WatchSnapshot) {
         const nlohmann::json& doc = ev.data.is_object() ? ev.data : nlohmann::json::object();
         if (ev.watchSlot == 0) {
-            if (page_ == Page::Menu) {
+            if (page_ == Page::Menu || page_ == Page::Settings || page_ == Page::Credits) {
                 for (const auto& [mode, count] : doc.items()) if (count.is_number_integer()) userCounts_[mode] = count.get<int>();
             } else if (page_ == Page::Room) handleRoomSnapshot(doc);
             else if (page_ == Page::Replay && !replayRoomId_.empty()) {
@@ -340,7 +327,7 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
     isRoomKnown_ = true;
     const GameState& game = *room_.game;
     // What people choose or look up in a lobby would cover the battle.
-    if (!battle_ && dialog_ && dialog_->staysUnderBible && dialog_->name != "bracket") closeDialog();
+    if (!battle_ && dialog_ && dialog_->staysUnderBible && dialog_->name != "bracket" && dialog_->name != "chat") closeDialog();
     // A smaller count is another battle, whose lobby this console did not see.
     if (isReloading || game.updateCount < lastUpdate_) battle_.reset();
     if (!battle_) {
@@ -423,23 +410,24 @@ void App::sendMessage(const std::string& text) {
 void App::show(Page page) {
     page_ = page;
     closeDialog();
-    isLogOpen_ = isRankingOpen_ = false;
 }
+
+void App::goBackFromSettings() { show(settingsFrom_ == Page::Menu && hasSignedIn_ ? Page::Menu : Page::Home); }
 
 void App::toggleBible() {
     click();
     if (dialog_ && !dialog_->staysUnderBible) closeDialog();
     isBibleOpen_ = !isBibleOpen_;
+    areBiblePagesOpen_ = false;
     if (isBibleOpen_) audio_.play("reference");
 }
 
 void App::toggleSettings() {
     click();
     const bool wasBible = std::exchange(isBibleOpen_, false);
-    // The modes of a custom server can be chosen there, also before the player signs in.
-    if (page_ != Page::Settings && !areModsKnown_ && config_.serverProfile != "official") net_.loadMods();
-    if (wasBible || page_ != Page::Settings) return show(Page::Settings);
-    show(Page::Home);
+    if (page_ == Page::Settings && !wasBible) return goBackFromSettings();
+    if (page_ != Page::Settings) settingsFrom_ = page_;
+    show(Page::Settings);
 }
 
 bool App::canGoBack() const { return page_ != Page::Home || dialog_ || isBibleOpen_; }
@@ -448,21 +436,17 @@ void App::goBack() {
     if (!canGoBack()) return;
     click();
     if (isBibleOpen_) {
-        isBibleOpen_ = false;
+        if (!std::exchange(areBiblePagesOpen_, false)) isBibleOpen_ = false;
         return;
     }
     if (dialog_) return closeDialog();
-    if (isLogOpen_ || isRankingOpen_) {
-        isLogOpen_ = isRankingOpen_ = false;
-        return;
-    }
     switch (page_) {
         case Page::Home: return;
         case Page::Menu:
             net_.stopAllWatches();
             isRestoring_ = false;
             return show(Page::Home);
-        case Page::Settings: return show(Page::Home);
+        case Page::Settings: return goBackFromSettings();
         case Page::Credits: return show(Page::Settings);
         case Page::Duel: case Page::Rooms: case Page::Replays: return enterMenu();
         case Page::Replay: return closeReplay();
@@ -471,11 +455,11 @@ void App::goBack() {
     if (battle_ ? isCupGame() : false) return openCupRoom(cup_.hub); // the game goes on
     if (battle_ ? battle_->canAbandon() : isContestant()) {
         return openDialog({"abandon", [this] {
-            const Rect box{300, 180, 480, 300};
-            c.round(box, 20, color::roseWhisper);
-            Kit::Look look{color::red, color::roseWhisper, 60, 20};
+            const Rect box = dialogBox(520, 160);
+            c.round(box, 24, color::roseWhisper);
+            Kit::Look look{color::red, color::roseWhisper, 36, 18};
             look.frameInset = 4, look.frameWidth = 2;
-            if (kit_.button("abandon", {box.x + 20, box.y + 100, 440, 100}, i18n_.game("abandon"), look)) later([this] { closeDialog(); leaveRoom(); });
+            if (kit_.button("abandon", box.inset(30, 34), i18n_.game("abandon"), look)) later([this] { closeDialog(); leaveRoom(); });
         }});
     }
     leaveRoom();
@@ -508,7 +492,8 @@ void App::enterDuel() {
     record_.reset();
     ranking_.clear();
     recordTag_ = net_.callFunctionAsync("get-record", {{"mode", createdMode_}});
-    rankingTag_ = 0;
+    const auto* mode = modeInfo(createdMode_);
+    rankingTag_ = mode && mode->rated ? net_.readDocAsync("rankings/" + createdMode_) : 0;
 }
 
 void App::enterRooms() {
@@ -542,13 +527,6 @@ void App::createRoom(const std::string& mode, nlohmann::json extra) {
     createdMode_ = mode;
     extra["mode"] = mode;
     extra["userName"] = config_.playerName;
-    // Training starts with the mods of last time.
-    const std::string server = config_.activeServerKey();
-    if (baseOf(mode) == "training" && config_.trainingMods.contains(server) && !mods_->ids.empty()) {
-        const RoomChoice choice = mods_->withChanges(mode, config_.trainingMods[server]);
-        extra["mods"] = choice.mods;
-        extra["settings"] = choice.settings;
-    }
     createRoomTag_ = net_.callFunctionAsync("create-room", extra);
 }
 
@@ -569,8 +547,6 @@ void App::openRoom(const std::string& mode, const std::string& roomId, bool isSa
     isPrivate_ = baseOf(mode) == "private";
     isJoining_ = isLeaving_ = wasMember_ = isRoomKnown_ = isStarting_ = wasInBattle_ = needsReload_ = hasAskedForMods_ = false;
     roomTags_.clear();
-    setModsTag_ = 0;
-    modChoice_.reset();
     idleMs_ = queueMs_ = 0;
     room_ = RoomState{};
     battle_.reset();
@@ -648,9 +624,7 @@ void App::sendRoomAction(const std::string& action, nlohmann::json extra) {
     idleMs_ = 0;
     extra["mode"] = roomMode_;
     extra["roomId"] = roomId_;
-    const uint32_t tag = net_.callFunctionAsync(action, extra);
-    roomTags_.insert(tag);
-    if (action == "set-mods") setModsTag_ = tag;
+    roomTags_.insert(net_.callFunctionAsync(action, extra));
 }
 
 // Mods
@@ -702,33 +676,6 @@ const ModeInfo* App::modeInfo(const std::string& mode) const {
 std::string App::baseOf(const std::string& mode) const {
     const auto* info = modeInfo(mode);
     return info ? info->base : mode;
-}
-
-bool App::isInMenuAtFirst(const std::string& mode) const {
-    const auto owner = mods_->modOfMode.find(mode);
-    const ModInfo* mod = owner == mods_->modOfMode.end() ? nullptr : mods_->find(owner->second);
-    return !mod || mod->isDefault;
-}
-
-/** The modes of mods that are on by default are there until the player hides them, and others once the player adds them. */
-std::vector<ModeInfo> App::menuModes() const {
-    std::vector<ModeInfo> shown;
-    const nlohmann::json& all = config_.menuModes;
-    const std::string server = config_.activeServerKey();
-    for (const auto& mode : modes_) {
-        bool isShown = isInMenuAtFirst(mode.key);
-        if (all.contains(server) && all[server].is_object() && all[server].contains(mode.key) && all[server][mode.key].is_boolean()) isShown = all[server][mode.key];
-        if (isShown) shown.push_back(mode);
-    }
-    return shown;
-}
-
-void App::chooseMenuMode(const std::string& mode, bool isShown) {
-    nlohmann::json& own = config_.menuModes[config_.activeServerKey()];
-    if (!own.is_object()) own = nlohmann::json::object();
-    if (isShown == isInMenuAtFirst(mode)) own.erase(mode);
-    else own[mode] = isShown;
-    config_.save();
 }
 
 // Tournaments: people sign up in a private room, whose bracket leads to the rooms of the games.

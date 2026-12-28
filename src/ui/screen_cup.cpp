@@ -58,7 +58,7 @@ void App::drawCupMatch(const CupMatch& match, const Rect& box, float row, bool i
             if (match.winner >= 0 && !hasWon) c.fade(0.75f);
             c.round(name, 9, hasWon ? ui_.theme.brand : isOwn ? color::yellowWhisper : ui_.theme.mint);
             if (match.players[i] < 0) continue;
-            const float size = std::min(20.0f, row * 0.8f);
+            const float size = std::min(23.0f, row * 0.82f);
             c.fit(cup.entrants[match.players[i]].name, {name.x + 8, name.y, w - (match.isBye() ? 16 : 40), row}, {size, hasWon ? ui_.theme.mint : ui_.theme.brand, true, Align::Left});
             if (!match.isBye()) c.text(std::to_string(match.wins[i]), {name.right() - 28, name.y, 20, row}, {size, hasWon ? color::yellowPale : ui_.theme.orangeDark, true, Align::Right});
         }
@@ -68,28 +68,28 @@ void App::drawCupMatch(const CupMatch& match, const Rect& box, float row, bool i
 
 void App::drawCup(const Rect& box, bool isFixed) {
     const Cup cup = *cup_.cup;
-    const float count = static_cast<float>(cup.rounds.size()), gap = 24;
+    const float count = static_cast<float>(cup.rounds.size()), gap = 16;
     if (count == 0) return;
-    const float w = std::min(340.0f, (box.w - 60 - gap * (count - 1)) / count), left = box.cx() - (count * w + (count - 1) * gap) / 2;
-    const float top = box.y + 15, h = box.h - 30;
+    const float w = std::min(330.0f, (box.w - 24 - gap * (count - 1)) / count), left = box.cx() - (count * w + (count - 1) * gap) / 2;
+    const float top = box.y + 10, h = box.h - 16;
     const int current = cup.currentRound();
     float x = left;
     for (size_t round = 0; round < cup.rounds.size(); ++round) {
         const auto& matches = cup.rounds[round];
         c.round({x, top, w, 40}, 10, static_cast<int>(round) == current ? ui_.theme.orangeDark : ui_.theme.brand);
         c.fit(roundName(static_cast<int>(matches.size())), {x + 10, top, w - 20, 40}, {26, ui_.theme.mint, true});
-        const float cell = (h - 46) / static_cast<float>(matches.size()), row = std::min(28.0f, (cell - 10) / 2), height = 2 * row + 8;
+        const float cell = (h - 46) / static_cast<float>(matches.size()), row = std::min(32.0f, (cell - 10) / 2), height = 2 * row + 8;
         for (size_t i = 0; i < matches.size(); ++i) drawCupMatch(matches[i], {x, top + 46 + cell * (static_cast<float>(i) + 0.5f) - height / 2, w, height}, row, isFixed);
         x += w + gap;
     }
     // Above the final there is room for what comes next.
     const float last = left + (count - 1) * (w + gap);
     const auto* champion = cup.champion();
-    if (champion) drawCupPanel({last, top + 45, w, 92}, {cupText("champion"), champion->name, ""}, 40, 48);
-    else if (const auto note = cupNote(false)) drawCupPanel({last, top + 45, w, note->other.empty() ? 92.0f : 112.0f}, *note, 40, 48);
+    if (champion) drawCupPanel({last, top + 48, w, 92}, {cupText("champion"), champion->name, ""}, 40, 48);
+    else if (const auto note = cupNote(false)) drawCupPanel({last, top + 48, w, note->other.empty() ? 92.0f : 108.0f}, *note, 40, 48);
     if (isFixed) return;
-    if (cup.waitingOf(net_.userId()) && mainAction("ready", {last, top + 185, w, 60}, cupText("ready"), !isReadyForCup(), 40)) later([this] { readyForCup(); });
-    if (champion && isOwner() && mainAction("again", {last, top + 0.6f * STAGE_H, w, 70}, cupText("again"), true, 40)) later([this] { sendRoomAction("tournament:again", {{"data", nullptr}}); });
+    if (cup.waitingOf(net_.userId()) && mainAction("ready", {last, box.bottom() - 100, w, 84}, cupText("ready"), !isReadyForCup(), 38)) later([this] { readyForCup(); });
+    if (champion && isOwner() && mainAction("again", {last, box.bottom() - 100, w, 84}, cupText("again"), true, 34)) later([this] { sendRoomAction("tournament:again", {{"data", nullptr}}); });
 }
 
 /** During a game, over it. */
@@ -98,7 +98,7 @@ void App::toggleBracket() {
     isBibleOpen_ = false;
     if (isOpen) return closeDialog();
     openDialog({"bracket", [this] {
-        const Rect box{40 - SIDE, 30, STAGE_W - 80, 600};
+        const Rect box = dialogBox(STAGE_W - 40, stageH() - 30);
         c.round(box, 20, ui_.theme.page);
         if (cup_.cup) drawCup(box, true);
     }, true});

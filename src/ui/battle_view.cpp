@@ -3,7 +3,7 @@
 #include <cmath>
 #include "game/rules_engine.hpp"
 
-// The numbers are those of the style sheets of the web client, in modern/src/battle.
+// On the board the numbers are those of the style sheets of the web client, in modern/src/battle.
 namespace gf {
 
 static float easeOut(float t) { t = 1 - std::clamp(t, 0.0f, 1.0f); return 1 - t * t; }
@@ -57,33 +57,40 @@ void BattleView::drawBackdrops(const BattleSession& battle, const std::string& r
     cover(fogAlpha_, battle.fogCover() != CoverState::Off, "fog");
 }
 
-void BattleView::draw(const Scene& scene) {
+void BattleView::draw(const Scene& scene, float height) {
     scene_ = &scene;
     battle_ = &scene.battle;
     preview_ = nullptr;
     alertMs_ = std::max(0.0f, alertMs_ - ui_.dt());
     if (!scene.isReplay) useKeys();
-    drawBoard();
+    const bool hasTrade = battle_->tradeCard() && !scene.isReplay, hasHand = !battle_->hasStarted() || !battle_->hand().empty() || hasTrade;
+    const HandLook look = handLook(static_cast<int>(battle_->hand().size()), SCREEN_W - 16 - (hasTrade ? TILE + 14 : 0));
+    const Rect hand{8, height - look.height, SCREEN_W - 16, look.height}, gauge{8, (hasHand ? hand.y : height) - 7, hand.w, 7};
+    const Rect roster{SCREEN_W - ROSTER_W - 8, 6, ROSTER_W, gauge.y - 12};
+    // The card that explains what has the focus stands under the names, or beside a hand of two rows that leaves room for it.
+    const bool isBesideHand = look.rows > 1 && !hasTrade && hand.x + static_cast<float>(look.columns) * look.step < roster.x + 15;
     {
         Canvas::Saved saved(c);
-        c.clip({0, 0, BOARD_W, BOARD_H});
-        for (const auto& effect : battle_->effects()) drawEffect(effect);
+        const float room = roster.x - 12, scale = std::min(room / BOARD_W, gauge.y / BOARD_H);
+        c.translate(4 + (room - BOARD_W * scale) / 2, (gauge.y - BOARD_H * scale) / 2);
+        c.resize(scale);
+        drawBoard();
+        {
+            Canvas::Saved window(c);
+            c.clip({0, 0, BOARD_W, BOARD_H});
+            for (const auto& effect : battle_->effects()) drawEffect(effect);
+        }
+        drawCommand();
+        if (scene.drawResult) scene.drawResult();
     }
-    drawGauge();
-    drawCommand();
-    if (scene.drawResult) {
-        Canvas::Saved saved(c);
-        c.translate(HALF - 340, 0);
-        scene.drawResult();
-    }
+    drawGauge(gauge);
     if (battle_->hasStarted()) {
-        drawHand();
-        drawRoster();
+        drawRoster({roster.x, roster.y, roster.w, isBesideHand ? roster.h : roster.h - Kit::BUBBLE_H - 6});
+        if (hasHand) drawHand(hand, look);
     }
-    if (const auto& trade = battle_->tradeCard(); trade && !scene.isReplay) drawTile(*trade, -1, 10 + (COLUMNS - 1) * 82, 367);
     if (preview_) {
         Canvas::Saved saved(c);
-        c.translate(955, 420); // beside the hand
+        c.translate(roster.x + (roster.w - Kit::BUBBLE_W) / 2, isBesideHand ? hand.y + (hand.h - Kit::BUBBLE_H) / 2 : roster.bottom() - Kit::BUBBLE_H);
         preview_();
     }
     scene_ = nullptr;
@@ -98,6 +105,7 @@ void BattleView::useKeys() {
         if (battle_->command().phase == CommandPhase::Purchase) ui_.focus("buy");
         else if (ui_.focused().rfind("card ", 0) != 0) {
             const int count = static_cast<int>(battle_->hand().size());
+            ui_.focus("command"); // when no card can be used
             for (int i = 0; i < count; ++i) if (battle_->canChooseHandCard(i)) {
                 ui_.focus("card " + std::to_string(battle_->hand()[i].key));
                 break;
@@ -158,12 +166,21 @@ void BattleView::drawCommand() {
     options.sound = nullptr;
     if (isChoosing()) {
         const Side side = battle_->command().phase == CommandPhase::Attack ? board.attackSide() : board.targetSide();
-        const Rect box{15 + sideX(side), 55, 310, 300};
+        // All of the own side sends the command, not only the button in it.
+        options.radius = 18;
+        const Rect box{8 + sideX(side), 52, 324, 353};
         if (ui_.button("command", box, options, [] {})) submit();
+        const bool isKnown = side == board.attackSide() ? board.attackPanel && lookOfAttackPanel(*board.attackPanel, i18n_).valid : board.defensePanel && lookOfDefensePanel(*board.defensePanel, i18n_).valid;
+        if (!isKnown) {
+            const Rect place{10 + sideX(side), 352, 320, 52};
+            c.round(place, 14, color::creamYellow);
+            drawSendButton(place, place.cx());
+        }
     }
     if (battle_->isOwnTurn() && battle_->command().exchange) drawExchange();
     if (isTurnOf(CommandPhase::Purchase)) {
         const float x = 20 + sideX(board.attackSide());
+        options.radius = 20;
         for (const bool isBuying : {true, false}) {
             Kit::Look look{color::rose, color::cream, 50, 20};
             look.frameInset = 5, look.frameWidth = 2, look.frameRadius = 15, look.padding = 15;
@@ -196,14 +213,11 @@ void BattleView::drawExchange() {
     }
 }
 
-void BattleView::drawGauge() {
+void BattleView::drawGauge(const Rect& box) {
     if (!battle_->isOwnTurn() || scene_->isReplay) return;
     const float total = battle_->turnTotalMs(), part = total > 0 ? std::clamp(battle_->turnRemainingMs() / total, 0.0f, 1.0f) : 1.0f;
-    Canvas::Saved saved(c);
-    constexpr float w = BOARD_W - 20;
-    c.clip({0, 420, w, 20});
-    c.slide(-w * (1 - part), 0);
-    c.round({0, 420, w, 20}, {0, 5, 5, 0}, battle_->isTurnAlarming() ? color::red : ui_.theme.brand);
+    c.round(box, box.h / 2, faded(ui_.theme.mint, 0.5f));
+    c.round({box.x, box.y, std::max(box.h, box.w * part), box.h}, box.h / 2, battle_->isTurnAlarming() ? color::red : ui_.theme.brand);
 }
 
 // The board
@@ -293,11 +307,23 @@ void BattleView::drawBoardCard(const BoardCard& card, Side side, float x, float 
 /** The sum of an attack or a defense under its cards. */
 void BattleView::drawPanel(const PanelLook& look, Side side) {
     if (!look.valid) return;
-    const Rect box{40 + sideX(side), 365, 260, 40};
-    c.round(box, 10, look.bgColor);
-    if (look.isFramed) c.border(box, 10, 4, elementColorRGBA(look.element));
-    if (!look.element.empty()) kit_.elementIcon(look.element, {box.x + 10, box.y + 10, 20, 20});
-    c.fit(look.text, {box.x + 5, box.y, 250, 40}, {28, look.fgColor, true});
+    // On the own side it is the button that sends the command.
+    const auto& board = battle_->board();
+    const bool isButton = isChoosing() && !scene_->isReplay && side == (battle_->command().phase == CommandPhase::Attack ? board.attackSide() : board.targetSide());
+    const Rect box = isButton ? Rect{10 + sideX(side), 352, 320, 52} : Rect{40 + sideX(side), 360, 260, 44};
+    c.round(box, 14, look.bgColor);
+    if (look.isFramed) c.border(box, 14, 4, elementColorRGBA(look.element));
+    if (!look.element.empty()) kit_.elementIcon(look.element, {box.x + 12, box.cy() - 12, 24, 24});
+    c.fit(look.text, {box.x + 40, box.y, box.w - 80, box.h}, {isButton ? 34.0f : 30.0f, look.fgColor, true});
+    if (isButton) drawSendButton(box, box.right() - 28);
+}
+
+/** What makes a sum look like something to press. */
+void BattleView::drawSendButton(const Rect& box, float x) {
+    const float pulse = 0.65f + 0.35f * std::sin(ui_.time() / 220);
+    c.border(box.inset(-3), 17, 4, faded(color::orange, pulse));
+    c.circle(x, box.cy(), 20, color::orange);
+    kit_.icon("send", {x - 13, box.cy() - 13, 26, 26}, color::cream);
 }
 
 void BattleView::drawBanners() {
@@ -314,16 +340,16 @@ void BattleView::drawBanners() {
     }
     if (!board.isOver) return;
     const bool isDraw = board.winnerIds.empty();
-    const Rect box{20, isDraw ? 150.0f : 60.0f, BOARD_W - 40, 100};
+    const Rect box{20, isDraw ? 90.0f : 60.0f, BOARD_W - 40, 100};
     c.round(box, 25, isDraw ? color::purpleBright : color::hotPink);
     if (battle_->isLastJudgment()) c.border(box, 25, 2, color::ink);
     c.fit(i18n_.game(isDraw ? "endingDraw" : "endingWin"), box.inset(10, 0), {60, isDraw ? color::lavender : color::roseWhisper, true});
-    // The names move closer together when there are many.
-    const float count = static_cast<float>(board.winnerIds.size()), h = std::min(30.0f, (BOARD_H - box.bottom() - 25 - 5 * count) / std::max(1.0f, count));
-    float y = box.bottom() + 30;
-    for (const int id : board.winnerIds) {
-        if (const auto* winner = battle_->findFighter(id)) drawNameBadge({HALF - 140, y, 280, h}, *winner);
-        y += h + 5;
+    // Two columns when there are many
+    const int count = static_cast<int>(board.winnerIds.size()), columns = count > 3 ? 2 : 1, rows = (count + columns - 1) / std::max(1, columns);
+    const float h = std::min(32.0f, 126 / static_cast<float>(std::max(1, rows)) - 5);
+    for (int i = 0; i < count; ++i) {
+        const float left = columns == 1 ? HALF - 140 : HALF - 285 + static_cast<float>(i % 2) * 290;
+        if (const auto* winner = battle_->findFighter(board.winnerIds[i])) drawNameBadge({left, box.bottom() + 12 + static_cast<float>(i / columns) * (h + 5), 280, h}, *winner);
     }
 }
 
@@ -550,31 +576,32 @@ std::optional<BattleView::Label> BattleView::labelOf(const HandCard& card, bool 
 }
 
 /** The two flaps over an empty place. They move out of it when a gift arrives. */
-void BattleView::drawGift(float x, float y, float open) {
+void BattleView::drawGift(const Rect& face, float open) {
     Canvas::Saved saved(c);
-    c.clip({x, y, 80, 80});
+    c.clip(face);
+    const float half = face.h / 2;
     for (const bool isLower : {false, true}) {
-        const Rect flap{x, y + (isLower ? 40 + 40 * open : -40 * open), 80, 40};
+        const Rect flap{face.x, face.y + (isLower ? half + half * open : -half * open), face.w, half};
         c.rect(flap, ui_.theme.page);
         c.border(flap.inset(2), 0, 1, color::mintPale);
     }
 }
 
-void BattleView::drawTile(const HandCard& card, int slot, float x, float y) {
+void BattleView::drawTile(const HandCard& card, int slot, const Rect& face, bool hasLabelInside) {
     const bool isTrade = slot < 0;
-    if (!card.model) return drawGift(x, y, 0);
+    if (!card.model) return drawGift(face, 0);
     const ItemDefinition& shown = *card.shown();
     const bool canChoose = isChoosing() && !scene_->isReplay && battle_->canChooseHandCard(slot), isDisabled = isChoosing() && !scene_->isReplay && !canChoose;
-    if (card.cover == CardCover::None) if (const auto label = labelOf(card, isTrade)) {
-        const Rect box{x, y + 78, 80, 22};
-        c.round(box, {0, 0, 8, 8}, label->ground);
-        if (label->edge) {
-            c.round(box, {0, 0, 8, 8}, label->edge);
-            c.round(box.inset(1), {0, 0, 7, 7}, label->ground);
-        }
-        c.fit(label->text, {x + 1, y + 81, 78, 21}, {18, label->color, true});
-    }
-    const Rect face{x, y, 80, 80};
+    const auto drawLabel = [&] {
+        const auto label = card.cover == CardCover::None ? labelOf(card, isTrade) : std::nullopt;
+        if (!label) return;
+        const Rect box = hasLabelInside ? Rect{face.x, face.bottom() - 19, face.w, 19} : Rect{face.x, face.bottom() - 1, face.w, 25};
+        const std::array<float, 4> radii = hasLabelInside ? std::array<float, 4>{} : std::array<float, 4>{0, 0, 8, 8};
+        c.round(box, radii, label->ground);
+        if (label->edge) c.border(box, 0, 1, label->edge);
+        c.fit(label->text, box.inset(1, 0), {hasLabelInside ? 17.0f : 20.0f, label->color, true});
+    };
+    if (!hasLabelInside) drawLabel();
     Ui::Options options;
     options.sound = nullptr;
     options.isReading = true;
@@ -590,12 +617,14 @@ void BattleView::drawTile(const HandCard& card, int slot, float x, float y) {
             c.sprite("items/fake", face, faded(color::white, 0.5f * seen));
         }
         if (card.used) {
-            const Rect mark{x + 58, y + 2, 20, 20};
-            c.round(mark, 5, ui_.theme.page);
+            const Rect mark{face.right() - 27, face.y + 3, 24, 24};
+            c.round(mark, 6, ui_.theme.page);
             kit_.icon("selection", mark, color::mintPale);
         }
-        if (card.isChosen) c.border(face, 0, 5, color::mintPale);
-        if (isDisabled) c.rect(face, rgb(0, 128));
+        if (hasLabelInside) drawLabel();
+        if (isDisabled) c.rect(face, rgb(0, 120));
+        if (card.isChosen) c.border(face, 0, 6, color::orange), c.border(face.inset(6), 0, 2, color::cream);
+        else if (isTrade) c.border(face, 0, 3, color::khaki);
     });
     if (state && canChoose) battle_->toggleHandCard(slot);
     if (state.isOver && canChoose) ui_.hint(KEY_CONFIRM, card.isChosen ? "close" : "selection");
@@ -605,173 +634,175 @@ void BattleView::drawTile(const HandCard& card, int slot, float x, float y) {
         explain(state, [this, item] { kit_.itemBubble(0, 0, *item); });
     }
     if (card.cover == CardCover::None) openingMs_.erase(card.key);
-    else drawGift(x, y, card.cover == CardCover::Opening ? easeOut((openingMs_[card.key] += ui_.dt()) / (250 * battle_->pace())) : 0);
+    else drawGift(face, card.cover == CardCover::Opening ? easeOut((openingMs_[card.key] += ui_.dt()) / (250 * battle_->pace())) : 0);
 }
 
-void BattleView::drawHand() {
+BattleView::HandLook BattleView::handLook(int count, float width) const {
+    HandLook look;
+    if (count < 2) return look;
+    look.columns = count;
+    look.step = std::min(TILE + 6, (width + 5) / static_cast<float>(count));
+    look.tile = std::min(TILE, look.step - 5);
+    if (look.tile < SMALL_TILE) {
+        look.rows = 2;
+        look.columns = std::max(9, (count + 1) / 2);
+        look.tile = SMALL_TILE;
+        look.step = std::min(SMALL_TILE + 2, (width - SMALL_TILE) / static_cast<float>(look.columns - 1)); // far too many overlap
+        look.height = 2 * SMALL_TILE + 4 + LIFT + 2;
+    }
+    return look;
+}
+
+/** Cards that are chosen or have the focus stand higher. */
+void BattleView::drawHand(const Rect& box, const HandLook& look) {
     const auto& hand = battle_->hand();
     const int count = static_cast<int>(hand.size());
-    // A hand of more than two full rows gets smaller cards, and so more in a row.
-    int rows = 2, columns = COLUMNS;
-    while (columns * rows < count) columns = COLUMNS * ++rows / 2;
-    const int used = static_cast<int>(std::count_if(hand.begin(), hand.end(), [](const HandCard& card) { return card.used; }));
-
-    struct Placed { int slot; float x, y, lift; };
+    struct Placed { int slot; float x, y, lift; bool isAhead; };
     std::vector<Placed> cards;
     for (auto& [key, motion] : handMotions_) motion.isSeen = false;
+    const int used = static_cast<int>(std::count_if(hand.begin(), hand.end(), [](const HandCard& card) { return card.used; }));
     int usedBefore = 0;
     for (int i = 0; i < count; ++i) {
-        // Used miracles fill the last places, whatever the size of the hand.
-        const int place = hand[i].used ? rows * columns - used + usedBefore++ : i;
-        const float left = static_cast<float>(place % columns) * 82, top = static_cast<float>(place / columns) * 102;
+        const int place = hand[i].used ? count - used + usedBefore++ : i - usedBefore; // used miracles come last
+        const float left = box.x + static_cast<float>(place % look.columns) * look.step, top = box.y + LIFT + static_cast<float>(place / look.columns) * (look.tile + 4);
+        const bool isAhead = ui_.isFocused("card " + std::to_string(hand[i].key));
         const auto [x, y] = move(handMotions_, hand[i].key, left, top, 500);
-        cards.push_back({i, x, y, std::fabs(x - left) + std::fabs(y - top)});
+        cards.push_back({i, x, y - (hand[i].isChosen || isAhead ? (look.rows > 1 ? 4 : LIFT) : 0), std::fabs(x - left) + std::fabs(y - top), isAhead});
     }
     std::erase_if(handMotions_, [](const auto& entry) { return !entry.second.isSeen; });
-    // Cards pass over empty places, and moving cards over those that stay.
+    // Cards pass over empty places, and moving cards over those that stay. The focus is over all.
     std::stable_sort(cards.begin(), cards.end(), [&](const Placed& a, const Placed& b) {
+        if (a.isAhead != b.isAhead) return b.isAhead;
         const bool isFilledA = hand[a.slot].model != nullptr, isFilledB = hand[b.slot].model != nullptr;
-        return isFilledA != isFilledB ? isFilledB : a.lift < b.lift;
+        if (isFilledA != isFilledB) return isFilledB;
+        return a.lift != b.lift ? a.lift < b.lift : a.x < b.x;
     });
-    Canvas::Saved saved(c);
-    c.clip({10, 367, COLUMNS * 82, 293});
-    c.translate(10, 455);
-    if (rows > 2) c.resize(2.0f / static_cast<float>(rows));
-    for (const auto& card : cards) drawTile(hand[card.slot], card.slot, card.x, card.y);
+    for (const auto& card : cards) drawTile(hand[card.slot], card.slot, {card.x, card.y, look.tile, look.tile}, look.rows > 1);
+    if (const auto& trade = battle_->tradeCard(); trade && !scene_->isReplay) drawTile(*trade, -1, {box.right() - TILE, box.y + (trade->isChosen ? 0 : LIFT), TILE, TILE}, false);
 }
 
 // The prophets
 
-void BattleView::drawRoster() {
+/** One column for up to four of them, two for the original nine and three beyond that, so that a finger finds each. */
+void BattleView::drawRoster(const Rect& box) {
     const auto& fighters = battle_->fighters();
-    const float count = static_cast<float>(fighters.size());
-    if (count > 0) {
-        // Up to nine rows keep their size, and more share the same height.
-        const float unit = std::min(1.0f, 360 / (40 * count)), gap = std::max(0.0f, std::trunc((360 - 40 * unit * count) / (count + 1)));
-        float y = gap;
-        for (const auto& fighter : fighters) {
-            Canvas::Saved saved(c);
-            c.translate(BOARD_W, 0);
-            drawFighter(fighter, y, unit);
-            y += 40 * unit + gap;
-        }
+    const int count = static_cast<int>(fighters.size()), columns = count > 10 ? 3 : count > 4 ? 2 : 1, rows = (count + columns - 1) / columns;
+    if (count == 0) return;
+    constexpr float GAP = 6;
+    const float w = (box.w - GAP * static_cast<float>(columns - 1)) / static_cast<float>(columns);
+    const float h = std::min(columns == 1 ? 78.0f : 70.0f, (box.h - GAP * static_cast<float>(rows - 1)) / static_cast<float>(rows));
+    for (int i = 0; i < count; ++i) {
+        drawFighter(fighters[i], {box.x + static_cast<float>(i % columns) * (w + GAP), box.y + static_cast<float>(i / columns) * (h + GAP), w, h});
     }
-    const Rect box{955, 360, 300, 40};
-    Ui::Options options;
-    options.radius = 10;
-    if (ui_.button("miracles", box, options, [&] {
-        c.round(box, 10, color::neutral);
-        c.border(box, 10, 2, color::slate);
-        kit_.icon("miracles", {box.x + 10, box.y + 5, 30, 30}, color::slate);
-        c.fit(i18n_.game("usedMiracles"), {box.x + 50, box.y, 240, 40}, {30, color::slate, false, Align::Left});
-    })) toggleTable(Table::Miracles);
 }
 
-void BattleView::drawFighterName(const Fighter& fighter, float unit, float width, bool hasRealName) {
+/** Up to three curses stand in a row, and more in two rows of smaller pictures: a prophet can have five, and more with mods. */
+BattleView::CursesLook BattleView::cursesLook(const Fighter& fighter, const Rect& box, float line) const {
+    const int count = static_cast<int>(fighter.curses.size());
+    if (count == 0) return {};
+    CursesLook look;
+    look.rows = count > 3 ? 2 : 1;
+    look.columns = (count + look.rows - 1) / look.rows;
+    look.icon = std::min(box.w > 200 ? 36.0f : 24.0f, ((line - 3) / static_cast<float>(look.rows) - 1) * 1.875f);
+    look.w = static_cast<float>(look.columns) * (look.icon + 2);
+    return look;
+}
+
+/** The name in the first line, and in the second, or beside it when there is no room for two, what the table is about. */
+void BattleView::drawFighterBody(const Fighter& fighter, const Rect& box, float line) {
     const TeamColors team = teamColors(fighter.team);
-    const Rect box{0, 0, width * unit, 40 * unit};
-    const std::array<float, 4> outer{20 * unit, 0, 0, 20 * unit}, inner{20 * unit - 1, 0, 0, 20 * unit - 1};
-    c.round(box, outer, team.line);
-    c.round(box.inset(1), inner, team.ground);
-    kit_.teamIcon(fighter.team, {7 * unit, 10 * unit, 20 * unit, 20 * unit}, team.line);
-    const std::string& name = hasRealName ? fighter.name : fighter.shownName();
-    uint32_t ink = hasRealName ? color::brand : nameColor(fighter);
-    if (fighter.dead && !hasRealName) ink = faded(color::text, 0.4f);
-    const Rect place{30 * unit, 0, NAME_W * unit, 40 * unit};
-    const float size = c.fitted(name, 25 * unit, true, place.w);
-    Canvas::Saved saved(c);
-    c.clip(place);
-    c.text(name, place, {size, ink, true});
-    // A computer plays for somebody who left.
-    if (fighter.isBot && !fighter.dead && !fighter.userId.empty()) {
-        const float w = std::min(place.w, c.width(name, size, true));
-        c.rect({place.cx() - w / 2, place.cy() + size * 0.46f, w, std::max(1.0f, size * 0.07f)}, color::red);
+    const bool hasTwo = line < box.h, isRating = table == Table::Rating && fighter.hasRating, isDead = fighter.dead && !isRating;
+    c.round(box, 12, team.line);
+    c.round(box.inset(1), 11, team.ground);
+    if (const auto* self = battle_->self(); self && self->id == fighter.id) c.border(box, 12, 3, ui_.theme.brand);
+    const float mark = std::min(22.0f, line - 4);
+    if (fighter.guardian.empty() || table != Table::Stats) kit_.teamIcon(fighter.team, {box.x + 8, box.y + line / 2 - mark / 2 + 1, mark, mark}, team.line);
+
+    // The guardian stands in the place of the team's mark, and the curses at the end of the line leave less for the name.
+    const bool hasGuardian = !fighter.guardian.empty() && table == Table::Stats;
+    const float taken = table == Table::Stats ? cursesLook(fighter, box, line).w : 0, start = hasGuardian ? line * 1.2f + 8 : mark + 14;
+    // The end of a duel tells who the other prophet really was.
+    const std::string& name = isRating ? fighter.name : fighter.shownName();
+    const uint32_t ink = isDead ? faded(color::text, 0.4f) : isRating ? color::brand : nameColor(fighter);
+    const Rect place{box.x + start, box.y + 1, (hasTwo ? box.w : box.w * 0.46f) - start - 8 - taken, line};
+    const float size = c.fitted(name, std::min(25.0f, line * 0.8f), true, place.w);
+    {
+        Canvas::Saved saved(c);
+        c.clip(place);
+        c.text(name, place, {size, ink, true, Align::Left});
+        // A computer plays for somebody who left.
+        if (fighter.isBot && !fighter.dead && !fighter.userId.empty()) c.rect({place.x, place.cy() + size * 0.46f, std::min(place.w, c.width(name, size, true)), std::max(1.0f, size * 0.07f)}, color::red);
+    }
+
+    const Rect rest = hasTwo ? Rect{box.x + 10, box.y + line, box.w - 20, box.h - line - 3} : Rect{box.x + box.w * 0.46f, box.y, box.w * 0.54f - 8, box.h};
+    if (isRating) {
+        const int gain = fighter.ratingGain;
+        c.text(std::to_string(BASE_RATING + fighter.rating), {rest.x, rest.y, rest.w * 0.6f, rest.h}, {std::min(28.0f, rest.h * 0.85f), color::blue, true});
+        c.text(gain > 0 ? "+" + std::to_string(gain) : gain == 0 ? "±0" : std::to_string(gain), {rest.x + rest.w * 0.6f, rest.y, rest.w * 0.4f, rest.h}, {std::min(26.0f, rest.h * 0.8f), gain > 0 ? color::greenBright : gain < 0 ? color::redDark : color::text, true});
+        return;
+    }
+    if (table == Table::Miracles) return; // its pictures explain themselves, and so come later
+    const struct { const char* name; int value; } stats[] = {{"hp", fighter.stats.hp}, {"mp", fighter.stats.mp}, {"cp", fighter.stats.cp}};
+    const float cell = rest.w / 3, digits = std::min(box.w > 200 ? 28.0f : box.w > 130 ? 20.0f : 17.0f, rest.h * 0.88f), letters = std::min(box.w > 200 ? 14.0f : 11.0f, digits * 0.65f);
+    const bool hasLabels = box.w > 130; // or the numbers have no room
+    for (int i = 0; i < 3; ++i) {
+        const Rect part{rest.x + static_cast<float>(i) * cell, rest.y, cell - 4, rest.h};
+        const std::string& label = i18n_.game(stats[i].name);
+        const float labelW = hasLabels ? c.width(label, letters, true) + (box.w > 200 ? 7 : 2) : 0;
+        if (hasLabels) c.text(label, {part.x, part.y + digits * 0.12f, part.w, part.h}, {letters, color::slate, true, Align::Left});
+        c.text(std::to_string(stats[i].value), {part.x + labelW, part.y, part.w, part.h}, {digitSize(digits, stats[i].value), faded(color::text, isDead ? 0.4f : 1), true, Align::Left});
     }
 }
 
-/** Every curse has its own place under the values. The stages of the disease share the first, and curses of mods lie before it. */
-static int cursePlace(const std::string& curse, const Fighter& fighter, const std::string& disease) {
-    static const std::vector<std::string> places{"fog", "flash", "dream", "darkcloud"};
-    if (curse == disease) return 0;
-    const auto known = std::find(places.begin(), places.end(), curse);
-    if (known != places.end()) return static_cast<int>(known - places.begin()) + 1;
-    int added = 0;
-    for (const auto& other : fighter.curses) {
-        if (other == curse) break;
-        if (other != disease && std::find(places.begin(), places.end(), other) == places.end()) ++added;
-    }
-    return -1 - added;
-}
-
-void BattleView::drawFighter(const Fighter& fighter, float y, float u) {
-    c.translate(0, y);
+void BattleView::drawFighter(const Fighter& fighter, const Rect& box) {
     const std::string id = "fighter " + std::to_string(fighter.id) + " ";
+    const float line = box.h >= 28 ? box.h * 0.5f : box.h;
+    if (fighter.isHidden() && table == Table::Stats) c.round(box, 12, faded(color::violet, 0.65f));
+    if (fighter.fog != FogState::Closed || table != Table::Stats) drawFighterBody(fighter, box, line);
+
+    // Whoever can be aimed at is a button, under what explains itself.
+    if (isTurnOf(CommandPhase::Attack) && !scene_->isReplay && battle_->canAimAt(fighter)) {
+        Ui::Options options;
+        options.radius = 12;
+        options.sound = nullptr;
+        const auto state = ui_.area(id + "aim", box, options);
+        ui_.tint(box, 12, state);
+        if (state.isOver) ui_.hint(KEY_CONFIRM, "target");
+        if (state) battle_->aimAt(fighter.id);
+        if (battle_->command().aimPlayerId == fighter.id) c.border(box, 12, 4, color::hotPink);
+    }
     Ui::Options small;
     small.radius = 5;
     small.sound = nullptr;
     small.isTinted = false;
     small.isReading = true;
     if (table == Table::Miracles) {
-        drawFighterName(fighter, u, NAME_W + 35, false);
         const auto& miracles = fighter.usedMiracles;
-        const float room = 180 * u, count = static_cast<float>(miracles.size());
+        const float size = line < box.h ? box.h - line - 3 : box.h - 4, left = line < box.h ? box.x + 10 : box.x + box.w * 0.46f;
+        const float count = static_cast<float>(miracles.size()), step = std::min(size + 3, count > 1 ? (box.right() - 8 - size - left) / (count - 1) : size);
         for (size_t i = 0; i < miracles.size(); ++i) {
-            const float index = static_cast<float>(i), left = (NAME_W + 35) * u + std::min(index * 40 * u, count > 1 ? std::floor(room * index / (count - 1)) : 0);
-            const Rect box{left, 0, 40 * u, 40 * u};
-            kit_.itemArt(*miracles[i], box);
-            explain(ui_.area(id + "miracle " + std::to_string(i), box, small), [this, item = miracles[i]] { kit_.itemBubble(0, 0, *item); });
+            const Rect place{left + static_cast<float>(i) * step, box.bottom() - size - 2, size, size};
+            kit_.itemArt(*miracles[i], place);
+            explain(ui_.area(id + "miracle " + std::to_string(i), place, small), [this, item = miracles[i]] { kit_.itemBubble(0, 0, *item); });
         }
         return;
     }
-    if (table == Table::Rating && fighter.hasRating) {
-        // The end of a duel tells who the other prophet really was.
-        drawFighterName(fighter, u, ROW_W, true);
-        const int gain = fighter.ratingGain;
-        c.text(std::to_string(BASE_RATING + fighter.rating), {(NAME_W + 45) * u, 0, 90 * u, 40 * u}, {25 * u, color::blue, true});
-        c.text(gain > 0 ? "+" + std::to_string(gain) : gain == 0 ? "±0" : std::to_string(gain), {(NAME_W + 135) * u, 0, 60 * u, 40 * u}, {25 * u, gain > 0 ? color::greenBright : gain < 0 ? color::redDark : color::text, true});
-        return;
-    }
-    const std::array<float, 4> radii{20 * u, 0, 0, 20 * u};
-    const Rect row{0, 0, ROW_W * u, 40 * u};
-    if (fighter.isHidden()) c.round(row, radii, faded(color::violet, 0.65f));
-    if (fighter.fog != FogState::Closed) {
-        drawFighterName(fighter, u, ROW_W, false);
-        const float seen = fighter.dead ? 0.4f : 1;
-        const struct { const char* name; int value; float label, number; } stats[] = {{"hp", fighter.stats.hp, 25, 55}, {"mp", fighter.stats.mp, 85, 115}, {"cp", fighter.stats.cp, 140, 170}};
-        for (const auto& stat : stats) {
-            c.text(i18n_.game(stat.name), {(NAME_W + stat.label) * u, 0, 30 * u, 26 * u}, {14 * u, color::slate, true, Align::Right});
-            c.text(std::to_string(stat.value), {(NAME_W + stat.number) * u, 0, 30 * u, 26 * u}, {digitSize(20, stat.value) * u, faded(color::text, seen), true, Align::Right});
-        }
-    }
-    // Whoever can be aimed at is a button, under what explains itself.
-    const bool canAim = isTurnOf(CommandPhase::Attack) && !scene_->isReplay && battle_->canAimAt(fighter);
-    if (canAim) {
-        Ui::Options options;
-        options.radius = 20 * u;
-        options.sound = nullptr;
-        const auto state = ui_.area(id + "aim", row, options);
-        if (state.isOver) c.round(row, radii, rgb(state.isDown ? 0 : 0xffffff, 64));
-        if (state.isOver) ui_.hint(KEY_CONFIRM, "target");
-        if (state) battle_->aimAt(fighter.id);
-    }
-    if (fighter.fog == FogState::Closed) return;
-    const std::string disease = fighter.disease(battle_->rules());
-    for (const auto& curse : fighter.curses) {
-        const Rect box{(NAME_W + 59 + 29 * static_cast<float>(cursePlace(curse, fighter, disease))) * u, 24 * u, 30 * u, 16 * u};
-        kit_.curseIcon(curse, "small", box);
-        explain(ui_.area(id + curse, box, small), [this, curse] { kit_.curseBubble(0, 0, curse); });
-    }
+    if (table == Table::Rating || fighter.fog == FogState::Closed) return;
     if (!fighter.guardian.empty()) {
-        const Rect box{ROW_W * u, 0, 50 * u, 40 * u};
-        kit_.guardianIcon(fighter.guardian, "small", box);
-        explain(ui_.area(id + "guardian", box, small), [this, guardian = fighter.guardian] { kit_.guardianBubble(0, 0, guardian); });
+        const Rect place{box.x + 5, box.y + 3, line * 1.2f, line * 0.96f};
+        kit_.guardianIcon(fighter.guardian, "small", place);
+        explain(ui_.area(id + "guardian", place, small), [this, guardian = fighter.guardian] { kit_.guardianBubble(0, 0, guardian); });
     }
-    if (fighter.confusionCount > 0) {
-        c.rect({20 * u, 0, (ROW_W - 20) * u, 3}, color::orange);
-        c.rect({20 * u, 40 * u - 3, (ROW_W - 20) * u, 3}, color::orange);
-        c.rect({ROW_W * u - 3, 0, 3, 40 * u}, color::orange);
-        c.arc(20 * u, 20 * u, 20 * u, 3, 180, 360, color::orange);
+    const CursesLook look = cursesLook(fighter, box, line);
+    const float left = (line < box.h ? box.right() : box.x + box.w * 0.46f) - 7 - look.w, rowH = look.icon / 1.875f + 1;
+    for (size_t i = 0; i < fighter.curses.size(); ++i) {
+        const std::string& curse = fighter.curses[i];
+        const int column = static_cast<int>(i) % look.columns, row = static_cast<int>(i) / look.columns;
+        const Rect place{left + static_cast<float>(column) * (look.icon + 2), box.y + 2 + (line - rowH * static_cast<float>(look.rows)) / 2 + static_cast<float>(row) * rowH, look.icon, rowH - 1};
+        kit_.curseIcon(curse, "small", place);
+        explain(ui_.area(id + curse, place, small), [this, curse] { kit_.curseBubble(0, 0, curse); });
     }
+    if (fighter.confusionCount > 0) c.border(box, 12, 4, color::orange);
 }
 
 } // namespace gf

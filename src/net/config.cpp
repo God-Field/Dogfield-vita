@@ -26,8 +26,6 @@ bool AppConfig::load(const std::string& path) {
         if (j.contains("lastServer") && j["lastServer"].is_string()) lastServer = j["lastServer"];
         if (j.contains("trainingPlayers") && j["trainingPlayers"].is_number_integer()) trainingPlayers = j["trainingPlayers"];
         if (j.contains("trainingTiebreak") && j["trainingTiebreak"].is_number_integer()) trainingTiebreak = j["trainingTiebreak"].get<int>();
-        if (j.contains("trainingMods") && j["trainingMods"].is_object()) trainingMods = j["trainingMods"];
-        if (j.contains("menuModes") && j["menuModes"].is_object()) menuModes = j["menuModes"];
         return true;
     } catch (...) {
         return false;
@@ -48,9 +46,7 @@ void AppConfig::save(const std::string& path) const {
         {"lastRoomId", lastRoomId},
         {"lastServer", lastServer},
         {"trainingPlayers", trainingPlayers},
-        {"trainingTiebreak", trainingTiebreak ? nlohmann::json(*trainingTiebreak) : nlohmann::json()},
-        {"trainingMods", trainingMods},
-        {"menuModes", menuModes}
+        {"trainingTiebreak", trainingTiebreak ? nlohmann::json(*trainingTiebreak) : nlohmann::json()}
     };
     saveFile(path, j.dump(2));
 }

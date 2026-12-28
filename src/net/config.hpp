@@ -31,8 +31,6 @@ struct AppConfig {
     int trainingPlayers = 0; // 0 for as few as the rules allow
     std::optional<int> trainingTiebreak;
     // What the player chose on servers with mods, by the address of the server
-    nlohmann::json trainingMods = nlohmann::json::object();
-    nlohmann::json menuModes = nlohmann::json::object(); // by mode, whether it is in the menu
 
     std::string activeServerKey() const {
         return serverProfile == "official" ? "official" : dogfieldUrl;

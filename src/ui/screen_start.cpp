@@ -34,30 +34,28 @@ static std::string shortened(const std::string& name) {
 
 void App::drawHome() {
     drawBackdrop("home");
-    Canvas::Saved saved(c);
-    c.translate(SIDE, 0);
-    c.sprite("logo", {240, 90, 590, 190});
-    const float left = 300, top = 300;
-    c.outlined(i18n_.home("userName"), {left + 50, top, 360, 30}, {25, ui_.theme.brand, true, Align::Left}, color::yellowWhisper, 1);
-    if (kit_.textField("name", {left + 50, top + 40, 360, 34}, nameDraft_, ui_.theme.olive, ui_.theme.brand)) {
+    c.sprite("logo", {18, 140, 470, 151});
+    const float left = 510, w = 420;
+    c.outlined(i18n_.home("userName"), {left + 4, 36, w, 30}, {24, ui_.theme.brand, true, Align::Left}, color::yellowWhisper, 1);
+    if (kit_.textField("name", {left, 70, w, 56}, nameDraft_, ui_.theme.olive, ui_.theme.brand, 28)) {
         askText(i18n_.home("userName"), nameDraft_, NAME_WIDTH, [this](const std::string& text) { nameDraft_ = shortened(trimmed(text)); });
     }
-    Kit::Look look{ui_.theme.brand, ui_.theme.mint, 60, 20};
+    Kit::Look look{ui_.theme.brand, ui_.theme.mint, 48, 22};
     look.frameInset = 4, look.frameWidth = 2;
     const std::string label = isEntering_ ? std::string(1 + static_cast<int>(timeMs_ / 400) % 3, '.') : i18n_.home("setUserName");
-    if (kit_.button("enter", {left, top + 100, 480, 90}, label, look, true, "click", true)) submitName();
+    if (kit_.button("enter", {left, 142, w, 96}, label, look, true, "click", true)) submitName();
     else if (ui_.isActive() && ui_.take(KEY_START)) {
         click();
         submitName();
     }
     ui_.hint(KEY_START, "play");
 
-    // In place of the links to the shops: where to play
+    // Where to play
     const bool isOfficial = config_.serverProfile == "official";
     for (const bool official : {true, false}) {
         const bool isOn = official == isOfficial;
-        const Rect box{official ? 300.0f : 545.0f, 530, 235, 44};
-        Kit::Look choice{isOn ? ui_.theme.brand : ui_.theme.mint, isOn ? ui_.theme.mint : ui_.theme.brand, 22, 22};
+        const Rect box{official ? left : left + w / 2 + 5, 270, w / 2 - 5, 60};
+        Kit::Look choice{isOn ? ui_.theme.brand : ui_.theme.mint, isOn ? ui_.theme.mint : ui_.theme.brand, 21, 16};
         choice.edge = 2, choice.edgeColor = ui_.theme.brand;
         if (!kit_.button(official ? "official" : "custom", box, own(official ? "official" : "custom"), choice)) continue;
         if (isOn && official) continue;
@@ -73,7 +71,7 @@ void App::drawHome() {
         else later([this] { setServer("dogfield"); });
     }
     if (isOfficial) return;
-    if (kit_.textField("address", {300, 586, 480, 34}, config_.dogfieldUrl, ui_.theme.olive, ui_.theme.brand, 21)) {
+    if (kit_.textField("address", {left, 344, w, 52}, config_.dogfieldUrl, ui_.theme.olive, ui_.theme.brand, 21)) {
         askText(own("address"), config_.dogfieldUrl, 128, [this](const std::string& text) {
             if (trimmed(text).empty()) return;
             config_.dogfieldUrl = trimmed(text);
@@ -114,65 +112,124 @@ static uint32_t cardInk(const ModeInfo& mode) {
     if (mode.key == "tournament") return color::orangeDark;
     return mode.base == "private" ? color::mint : mode.base == "duel" ? color::pink : color::brandBlue;
 }
-
-void App::drawModeCard(const ModeInfo& mode, const Rect& box) {
-    Ui::Options options;
-    options.radius = 40;
-    const uint32_t ground = cardGround(mode), ink = cardInk(mode);
-    const bool isInverse = ground == color::brand;
-    if (ui_.button("mode " + mode.key, box, options, [&] {
-        c.round(box, 40, ground);
-        if (isInverse) c.border(box.inset(4), 36, 2, ink);
-        else c.border(box, 40, 4, ink);
-        c.fit(i18n_.modeName(mode.key), {box.x + 15, box.y + 15, box.w - 30, 80}, {70, ink, true});
-        const Rect line{box.x + 10, box.y + 100, box.w - 20, 50};
-        c.rect(line, ink);
-        const auto count = userCounts_.find(mode.key);
-        c.fit(fillField(i18n_.menu("userCount"), "count", std::to_string(count == userCounts_.end() ? 0 : count->second)), line.inset(20, 0), {30, ground, false, Align::Right});
-        c.fit(i18n_.modeDesc(mode.key), {box.x + 10, box.y + 158, box.w - 20, 30}, {22, ink});
-        if (isWaiting_ && createdMode_ == mode.key) c.round(box, 40, rgb(0, 64));
-    })) later([this, mode] { enterMode(mode); });
+/** Modes of mods without an icon of their own have that of the mode they come from. */
+static std::string cardIcon(const ModeInfo& mode) {
+    const bool isKnown = mode.key == "open-melee" || mode.key == "tournament";
+    return "mode-" + (isKnown ? mode.key : mode.base == "private" || mode.base == "duel" ? mode.base : std::string("training"));
 }
 
+static constexpr float CARD_W = 460, CARD_H = 306, CARD_STEP = 430;
+
+/** `nearness` is 1 in the middle of the screen and 0 where its neighbours stand. */
+void App::drawModeCard(const ModeInfo& mode, const Rect& box, float nearness) {
+    Canvas::Saved saved(c);
+    c.zoomAt(box.cx(), box.cy(), 0.74f + 0.26f * nearness);
+    const uint32_t ground = cardGround(mode), ink = cardInk(mode);
+    c.glow(box.moved(0, 6), 30, 16, rgb(0, static_cast<int>(70 * nearness)));
+    c.round(box, 30, ground);
+    c.border(ground == color::brand ? box.inset(4) : box, ground == color::brand ? 26 : 30, ground == color::brand ? 2 : 4, ink);
+    kit_.icon(cardIcon(mode), {box.cx() - 42, box.y + 22, 84, 84}, ink);
+    c.fit(i18n_.modeName(mode.key), {box.x + 24, box.y + 114, box.w - 48, 70}, {56, ink, true});
+    c.fit(i18n_.modeDesc(mode.key), {box.x + 24, box.y + 186, box.w - 48, 36}, {25, ink});
+    const Rect line{box.x + 14, box.bottom() - 66, box.w - 28, 52};
+    c.round(line, 16, ink);
+    const auto count = userCounts_.find(mode.key);
+    const std::string people = fillField(i18n_.menu("userCount"), "count", std::to_string(count == userCounts_.end() ? 0 : count->second));
+    c.fit(isWaiting_ && createdMode_ == mode.key ? std::string(1 + static_cast<int>(timeMs_ / 400) % 3, '.') : people, line.inset(20, 0), {28, ground, true});
+    if (nearness < 1) c.round(box, 30, rgb(0, static_cast<int>(56 * (1 - nearness))));
+}
+
+/** The modes stand in a ring that turns: with the pad, L and R, or a finger. */
 void App::drawMenu() {
     drawBackdrop("menu");
-    const auto modes = menuModes();
-    const int count = static_cast<int>(modes.size());
-    if (count <= 3) {
-        for (int i = 0; i < count; ++i) drawModeCard(modes[i], {(STAGE_W - 500) / 2, 20 + i * 210.0f, 500, 200});
-        return;
-    }
-    // Training comes first and Open Melee after it. With one mode more than the original, those two share the row with Hidden Melee.
-    std::vector<ModeInfo> sorted = modes;
-    const auto order = [](const ModeInfo& mode) { return mode.key == "training" ? -2 : mode.key == "open-melee" ? -1 : 0; };
-    std::stable_sort(sorted.begin(), sorted.end(), [&](const ModeInfo& a, const ModeInfo& b) { return order(a) < order(b); });
-    const bool isCross = count == 4 && std::any_of(modes.begin(), modes.end(), [](const ModeInfo& mode) { return mode.key == "open-melee"; });
-    struct Place { float x, y; };
-    std::vector<Place> places;
-    const float w = (STAGE_W - 80) / 2;
-    int column = 0, row = 0;
-    for (int i = 0; i < count; ++i) {
-        const bool isWide = isCross ? sorted[i].key == "training" || sorted[i].key == "duel" : i == count - 1 && count % 2 == 1;
-        if (isWide) {
-            if (column) ++row, column = 0;
-            places.push_back({(STAGE_W - w) / 2, row++ * 210.0f});
-        } else {
-            places.push_back({30 + column * (w + 20), row * 210.0f});
-            if (++column == 2) column = 0, ++row;
+    const int count = static_cast<int>(modes_.size());
+    const auto wrapped = [count](int index) { return ((index % count) + count) % count; };
+    const float middle = hasReplays() ? 176 : 204;
+    const Rect view{0, 0, STAGE_W, middle + CARD_H / 2 + 12};
+    const auto turn = [&](int steps) {
+        menuIndex_ += steps;
+        click();
+        if (ui_.isByKeys()) ui_.focus("mode " + modes_[wrapped(menuIndex_)].key);
+    };
+
+    if (ui_.isActive()) {
+        if (in_.touchDown && view.contains(in_.touchX, in_.touchY - BAR)) dragX_ = in_.touchX, dragAt_ = menuAt_, isDraggingMenu_ = false;
+        else if (in_.touchDown) dragX_ = -1;
+        const float moved = in_.touchX - dragX_;
+        if (in_.touchHeld && dragX_ >= 0 && (isDraggingMenu_ || std::fabs(moved) > 14)) {
+            isDraggingMenu_ = true;
+            ui_.cancelPress();
+            menuAt_ = dragAt_ - moved / CARD_STEP;
+        } else if (isDraggingMenu_) {
+            isDraggingMenu_ = false;
+            // A short swipe is enough for the next one.
+            const int before = static_cast<int>(std::lround(dragAt_)), after = static_cast<int>(std::lround(menuAt_));
+            menuIndex_ = after != before ? after : before + (moved < -50 ? 1 : moved > 50 ? -1 : 0);
+            if (menuIndex_ != before) click();
         }
+        ui_.hint(KEY_R, own("modes"));
+        ui_.hint(KEY_L, own("modes"));
+        const int step = ui_.take(KEY_R, true) ? 1 : ui_.take(KEY_L, true) ? -1 : ui_.sideways("mode " + modes_[wrapped(menuIndex_)].key);
+        if (step) turn(step);
     }
-    const float height = (row + (column ? 1 : 0)) * 210.0f - 10 + 40, top = std::max(20.0f, (STAGE_H - height) / 2 + 20);
-    const Rect view{0, 0, STAGE_W, STAGE_H};
-    ui_.beginScroll("menu", view, height);
-    for (int i = 0; i < count; ++i) drawModeCard(sorted[i], {places[i].x, places[i].y + top, w, 200});
-    ui_.endScroll();
+    if (!isDraggingMenu_) {
+        menuAt_ += (static_cast<float>(menuIndex_) - menuAt_) * (1 - std::exp(-frameMs_ / 70));
+        if (std::fabs(menuAt_ - static_cast<float>(menuIndex_)) < 0.002f) menuAt_ = static_cast<float>(menuIndex_);
+    }
+
+    struct Placed { int index; float offset; };
+    std::vector<Placed> cards;
+    for (int index = static_cast<int>(std::floor(menuAt_)) - 1; index <= static_cast<int>(std::ceil(menuAt_)) + 1; ++index) {
+        const float offset = static_cast<float>(index) - menuAt_;
+        if (std::fabs(offset) < 1.6f) cards.push_back({index, offset});
+    }
+    std::sort(cards.begin(), cards.end(), [](const Placed& a, const Placed& b) { return std::fabs(a.offset) > std::fabs(b.offset); });
+    for (const auto& [index, offset] : cards) {
+        const ModeInfo mode = modes_[wrapped(index)];
+        const Rect box{STAGE_W / 2 - CARD_W / 2 + offset * CARD_STEP, middle - CARD_H / 2, CARD_W, CARD_H};
+        drawModeCard(mode, box, 1 - std::min(1.0f, std::fabs(offset)));
+        const int place = index - menuIndex_;
+        if (std::abs(place) > 1) continue;
+        Ui::Options options;
+        options.radius = 30;
+        options.isFocusable = options.isPreferred = options.hasSides = place == 0;
+        if (place) options.sound = nullptr;
+        const auto state = ui_.area("mode " + mode.key, place ? box.inset(CARD_W * 0.13f, CARD_H * 0.13f) : box, options);
+        if (state.isDown && place == 0) ui_.tint(box, 30, state);
+        if (!state) continue;
+        if (place) turn(place);
+        else later([this, mode] { enterMode(mode); });
+    }
+
+    const float dots = view.bottom() + 6;
+    for (int i = 0; i < count; ++i) {
+        const bool isOn = wrapped(menuIndex_) == i;
+        c.circle(STAGE_W / 2 + (static_cast<float>(i) - static_cast<float>(count - 1) / 2) * 30, dots + 8, isOn ? 9 : 6, isOn ? ui_.theme.brand : faded(ui_.theme.brand, 0.35f));
+    }
+    if (!hasReplays()) return;
+    const std::string label = i18n_.text("mod:replays", "replays");
+    const Rect box{STAGE_W / 2 - 130, dots + 28, 260, 56};
+    Ui::Options options;
+    options.radius = 28;
+    if (ui_.button("replays", box, options, [&] {
+        c.round(box, 28, ui_.theme.mint);
+        c.border(box, 28, 2, ui_.theme.brand);
+        const float w = std::min(190.0f, c.width(label, 25, true)), left = box.cx() - (w + 42) / 2;
+        kit_.icon("history", {left, box.cy() - 16, 32, 32}, ui_.theme.brand);
+        c.fit(label, {left + 42, box.y, w + 2, box.h}, {25, ui_.theme.brand, true, Align::Left});
+    })) later([this] { enterReplays(); });
+    else if (ui_.take(KEY_TRIANGLE)) {
+        click();
+        later([this] { enterReplays(); });
+    }
+    ui_.hint(KEY_TRIANGLE, label);
 }
 
 void App::drawPasswordForm(const std::string& caption, const std::string& action, std::string& value, int maxLength, const std::function<void()>& submit) {
-    const Rect box{300, 180, 480, 300};
-    c.round(box, 20, ui_.theme.mint);
-    c.fit(caption, {box.x + 30, box.y + 40, 420, 30}, {25, ui_.theme.brand, true, Align::Left});
-    if (kit_.textField("text", {box.x + 30, box.y + 80, 420, 35}, value, ui_.theme.brand, ui_.theme.brand)) {
+    const Rect box = dialogBox(560, 290);
+    c.round(box, 24, ui_.theme.mint);
+    c.fit(caption, {box.x + 34, box.y + 22, 492, 34}, {27, ui_.theme.brand, true, Align::Left});
+    if (kit_.textField("text", {box.x + 30, box.y + 64, 500, 62}, value, ui_.theme.brand, ui_.theme.brand, 30)) {
         askText(caption, value, maxLength, [&value](const std::string& text) { value = trimmed(text); });
     }
     const auto go = [this, caption, maxLength, submit, &value] { // it runs after the dialog was drawn
@@ -182,10 +239,10 @@ void App::drawPasswordForm(const std::string& caption, const std::string& action
             if (!value.empty()) submit();
         });
     };
-    Kit::Look look{ui_.theme.brand, ui_.theme.mint, 60, 20};
+    Kit::Look look{ui_.theme.brand, ui_.theme.mint, 48, 20};
     look.frameInset = 4, look.frameWidth = 2;
     const std::string label = isWaiting_ ? std::string(1 + static_cast<int>(timeMs_ / 400) % 3, '.') : action;
-    if (kit_.button("submit", {box.x + 20, box.y + 150, 440, 100}, label, look, true, "click", true)) later(go);
+    if (kit_.button("submit", {box.x + 30, box.y + 150, 500, 108}, label, look, true, "click", true)) later(go);
     else if (ui_.take(KEY_START)) {
         click();
         later(go);
@@ -195,47 +252,84 @@ void App::drawPasswordForm(const std::string& caption, const std::string& action
 
 // Settings
 
-Ui::State App::settingsAction(const std::string& id, const Rect& box, const std::string& label) {
-    Kit::Look look{ui_.theme.leaf, ui_.theme.cream, 25, 5};
-    look.isBold = false;
-    look.frameInset = 2, look.frameWidth = 1, look.frameRadius = 5;
-    return kit_.button(id, box, label, look);
+/** Goes with left and right, or under a finger. */
+void App::drawVolume(const Rect& row) {
+    const int level = config_.muted ? 0 : config_.volume;
+    const auto set = [this](int volume) {
+        config_.muted = volume == 0;
+        if (volume > 0) config_.volume = volume;
+        audio_.setMuted(config_.muted);
+        audio_.setVolume(config_.volume);
+        config_.save();
+    };
+    const Rect road{row.x + 84, row.y, row.w - 190, row.h};
+    Ui::Options options;
+    options.radius = 16;
+    options.sound = nullptr;
+    options.hasSides = true;
+    options.isTinted = false;
+    const auto state = ui_.button("volume", row, options, [&] {
+        c.round(row, 16, ui_.theme.mint);
+        c.border(row, 16, 2, ui_.theme.leaf);
+        kit_.icon(level == 0 ? "muted" : level <= 50 ? "volume-low" : "volume", {row.x + 20, row.cy() - 19, 38, 38}, ui_.theme.brand);
+        c.round({road.x, row.cy() - 6, road.w, 12}, 6, faded(ui_.theme.brand, 0.25f));
+        const float at = road.w * static_cast<float>(level) / 100;
+        c.round({road.x, row.cy() - 6, std::max(12.0f, at), 12}, 6, ui_.theme.brand);
+        c.circle(road.x + at, row.cy(), 16, ui_.theme.brand);
+        c.text(std::to_string(level), {row.right() - 96, row.y, 84, row.h}, {26, ui_.theme.brand, true});
+    });
+    options.isFocusable = options.hasSides = false;
+    if (ui_.area("mute", {row.x, row.y, 70, row.h}, options)) return set(level == 0 ? std::max(10, config_.volume) : 0);
+    if (const int step = ui_.sideways("volume")) {
+        set(std::clamp((level / 10 + step) * 10, 0, 100));
+        click(); // tells how loud it is
+    } else if (state && ui_.isByKeys()) set(level == 0 ? std::max(10, config_.volume) : 0);
+    else if (state.isDown && !ui_.isByKeys()) {
+        const int to = static_cast<int>(std::lround(std::clamp((in_.touchX - road.x) / road.w, 0.0f, 1.0f) * 20)) * 5;
+        if (to != level) set(to);
+    } else if (state) click();
 }
 
 void App::drawSettings() {
-    c.rect({0, 0, STAGE_W, STAGE_H}, ui_.theme.cream);
-    static float modesHeight = 0; // of the last frame
-    ui_.beginScroll("settings", {0, 0, STAGE_W, STAGE_H}, 270 + modesHeight);
-    c.translate(SIDE, 0);
-    kit_.icon("language", {390, 50, 40, 40}, ui_.theme.olive);
-    Ui::Options options;
-    options.radius = 5;
-    const Rect box{440, 50, 200, 40};
-    options.isPreferred = true;
-    if (ui_.button("language", box, options, [&] {
-        c.round(box, 5, ui_.theme.input);
-        c.border(box, 5, 2, ui_.theme.olive);
-        c.fit(i18n_.langName(config_.language), {box.x + 10, box.y, 152, 40}, {25, ui_.theme.brand, false, Align::Left});
-        c.shape({{box.right() - 28, box.y + 16}, {box.right() - 12, box.y + 16}, {box.right() - 20, box.y + 26}}, ui_.theme.brand);
-    })) later([this] { openDialog({"language", [this] { drawLanguagePicker(); }}); });
-    if (settingsAction("credits", {190, 130, 340, 40}, own("credits"))) later([this] { show(Page::Credits); });
-    if (settingsAction("privacy", {550, 130, 340, 40}, i18n_.settings("privacyPolicy"))) openWebPage("https://godfield.net/privacy");
-    if (settingsAction("delete", {370, 190, 340, 40}, i18n_.settings("deleteAccount"))) later([this] { openDialog({"delete", [this] { drawDeleteAccount(); }}); });
-    modesHeight = drawMenuModes(270);
+    c.rect({0, 0, STAGE_W, stageH()}, ui_.theme.cream);
+    const float left = 110, w = STAGE_W - 2 * left, h = 66, gap = 14;
+    ui_.beginScroll("settings", {0, 0, STAGE_W, stageH()}, 40 + 5 * h + 4 * gap);
+    float y = 20;
+    const auto row = [&](const std::string& id, const std::string& icon, const std::string& label, const std::string& value, uint32_t ink) {
+        const Rect box{left, y, w, h};
+        y += h + gap;
+        Ui::Options options;
+        options.radius = 16;
+        options.isPreferred = id == "language";
+        return ui_.button(id, box, options, [&] {
+            c.round(box, 16, ui_.theme.mint);
+            c.border(box, 16, 2, ink == ui_.theme.brand ? ui_.theme.leaf : ink);
+            kit_.icon(icon, {box.x + 20, box.cy() - 19, 38, 38}, ink);
+            c.fit(label, {box.x + 84, box.y, value.empty() ? w - 130 : 330, h}, {27, ink, true, Align::Left});
+            c.fit(value, {box.x + 420, box.y, w - 476, h}, {26, ink, false, Align::Right});
+            c.shape({{box.right() - 34, box.cy() - 9}, {box.right() - 22, box.cy()}, {box.right() - 34, box.cy() + 9}}, ink);
+        }).isClicked;
+    };
+    if (row("language", "language", i18n_.settings("language"), i18n_.langName(config_.language), ui_.theme.brand)) later([this] { openDialog({"language", [this] { drawLanguagePicker(); }}); });
+    drawVolume({left, y, w, h});
+    y += h + gap;
+    if (row("credits", "star", own("credits"), "", ui_.theme.brand)) later([this] { show(Page::Credits); });
+    if (row("privacy", "lock", i18n_.settings("privacyPolicy"), "", ui_.theme.brand)) openWebPage("https://godfield.net/privacy");
+    if (row("delete", "close", i18n_.settings("deleteAccount"), "", color::red)) later([this] { openDialog({"delete", [this] { drawDeleteAccount(); }}); });
     ui_.endScroll();
 }
 
 void App::drawLanguagePicker() {
-    const Rect box{210, 110, 660, 440};
-    c.round(box, 20, ui_.theme.mint);
+    const Rect box = dialogBox(700, 430);
+    c.round(box, 24, ui_.theme.mint);
     auto languages = allLanguages();
     std::sort(languages.begin(), languages.end(), [](const LanguageInfo& a, const LanguageInfo& b) { return a.key < b.key; });
     for (size_t i = 0; i < languages.size(); ++i) {
-        const Rect place{box.x + 20 + static_cast<float>(i / 5) * 320, box.y + 15 + static_cast<float>(i % 5) * 85, 300, 70};
-        Kit::Look look{ui_.theme.brand, ui_.theme.mint, 35, 5};
-        look.frameInset = 2, look.frameWidth = 1;
+        const Rect place{box.x + 20 + static_cast<float>(i / 5) * 335, box.y + 20 + static_cast<float>(i % 5) * 79, 325, 70};
         const std::string key = languages[i].key;
-        if (kit_.button("language " + key, place, languages[i].name, look, true, "click", key == config_.language)) later([this, key] {
+        const bool isOn = key == config_.language;
+        Kit::Look look{isOn ? ui_.theme.brand : color::lavender, isOn ? ui_.theme.mint : ui_.theme.brandBlue, 32, 14};
+        if (kit_.button("language " + key, place, languages[i].name, look, true, "click", isOn)) later([this, key] {
             closeDialog();
             if (key == config_.language) return;
             config_.language = key;
@@ -246,12 +340,12 @@ void App::drawLanguagePicker() {
 }
 
 void App::drawDeleteAccount() {
-    const Rect box{300, 180, 480, 300};
-    c.round(box, 20, color::roseWhisper);
-    c.fit(i18n_.settings("deleteAccount"), {box.x + 10, box.y + 40, 460, 70}, {60, color::red, true});
-    Kit::Look look{color::red, color::roseWhisper, 60, 20};
+    const Rect box = dialogBox(560, 250);
+    c.round(box, 24, color::roseWhisper);
+    c.fit(i18n_.settings("deleteAccount"), {box.x + 20, box.y + 24, box.w - 40, 60}, {40, color::red, true});
+    Kit::Look look{color::red, color::roseWhisper, 44, 20};
     look.frameInset = 4, look.frameWidth = 2;
-    if (kit_.button("delete account", {box.x + 20, box.y + 150, 440, 100}, i18n_.settings("delete"), look)) later([this] {
+    if (kit_.button("delete account", {box.x + 30, box.y + 110, box.w - 60, 104}, i18n_.settings("delete"), look)) later([this] {
         closeDialog();
         if (isWaiting_) return;
         isWaiting_ = true;
@@ -260,27 +354,26 @@ void App::drawDeleteAccount() {
 }
 
 void App::drawCredits() {
-    c.rect({0, 0, STAGE_W, STAGE_H}, ui_.theme.cream);
-    ui_.beginScroll("credits", {0, 0, STAGE_W, STAGE_H}, 1220);
-    c.translate(SIDE, 0);
-
-    float y = 50;
-    const Rect title{340, y, 400, 80};
-    c.border(title.inset(2), 10, 2, ui_.theme.leaf);
-    c.fit(i18n_.app("title"), title.inset(10, 0), {30, ui_.theme.leaf, true});
-    y += 120;
+    c.rect({0, 0, STAGE_W, stageH()}, ui_.theme.cream);
+    ui_.beginScroll("credits", {0, 0, STAGE_W, stageH()}, 1130);
+    float y = 30;
+    const Rect title{STAGE_W / 2 - 200, y, 400, 76};
+    c.border(title, 14, 2, ui_.theme.leaf);
+    c.fit(i18n_.app("title"), title.inset(10, 0), {34, ui_.theme.leaf, true});
+    y += 100;
     const auto credit = [&](const std::string& name, bool isMajor, float space) {
-        const float small = isMajor ? 40 : 30, large = isMajor ? 50 : 30;
-        c.fit(i18n_.settings(name), {20, y, 1040, small}, {isMajor ? 30.0f : 20.0f, ui_.theme.leaf});
-        c.fit(i18n_.settings(name + "Credit"), {20, y + small, 1040, large}, {isMajor ? 40.0f : 24.0f, ui_.theme.leaf, true});
+        const float small = isMajor ? 36 : 28, large = isMajor ? 48 : 34;
+        c.fit(i18n_.settings(name), {20, y, STAGE_W - 40, small}, {isMajor ? 27.0f : 21.0f, ui_.theme.leaf});
+        c.fit(i18n_.settings(name + "Credit"), {20, y + small, STAGE_W - 40, large}, {isMajor ? 38.0f : 26.0f, ui_.theme.leaf, true});
         y += small + large + space;
     };
-    credit("design", true, 0);
-    if (settingsAction("author", {440, y, 200, 40}, "X @guuji")) openWebPage("https://x.com/guuji");
-    y += 80;
-    credit("art", true, 30);
-    credit("soundMaterials", false, 20);
-    for (const char* language : {"pt", "zhHans", "fr", "zhHant", "ko", "ru", "es", "tr"}) credit(std::string(language) + "Translation", false, 20);
+    credit("design", true, 6);
+    Kit::Look look{ui_.theme.leaf, ui_.theme.cream, 25, 14};
+    if (kit_.button("author", {STAGE_W / 2 - 130, y, 260, 56}, "X @guuji", look)) openWebPage("https://x.com/guuji");
+    y += 86;
+    credit("art", true, 24);
+    credit("soundMaterials", false, 18);
+    for (const char* language : {"pt", "zhHans", "fr", "zhHant", "ko", "ru", "es", "tr"}) credit(std::string(language) + "Translation", false, 18);
     ui_.endScroll();
 }
 

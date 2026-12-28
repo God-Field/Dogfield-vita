@@ -23,13 +23,11 @@ namespace gf {
 
 enum class Page { Home, Menu, Settings, Credits, Duel, Room, Rooms, Replays, Replay };
 
-/** The page of the web client between its bars is as high as the screen here, and as wide: 1080 pixels there, and a bit more on this screen. */
-inline constexpr float STAGE_H = 660, BAR = 30, FRAME_H = STAGE_H + 2 * BAR, STAGE_W = SCREEN_W * FRAME_H / SCREEN_H;
-/** What stands in the middle of a page keeps the place that it has on the web, SIDE further to the right. */
-inline constexpr float PAGE_W = 1080, SIDE = (STAGE_W - PAGE_W) / 2;
+/** The pages are drawn in the pixels of the screen, between a bar with the title and one that tells what the buttons do. */
+inline constexpr float BAR = 48, FOOT = 32, CONTROLS = 56, STAGE_W = SCREEN_W;
 
 /**
- * The whole game: it knows what goes on, and draws it like the web client on a wide window. Each frame updates and draws in one go.
+ * The whole game: it knows what goes on, and draws it for the screen and the buttons of the Vita. Each frame updates and draws in one go.
  * What a button does to the page happens after the frame is drawn, see `later`.
  */
 class App {
@@ -97,7 +95,6 @@ private:
     std::optional<std::pair<int, int>> record_; // rating and games
     std::vector<RankingRow> ranking_;
     uint32_t recordTag_ = 0, rankingTag_ = 0;
-    bool isRankingOpen_ = false;
 
     // The list of open rooms
     std::vector<OpenRoom> openRooms_;
@@ -117,12 +114,9 @@ private:
     std::shared_ptr<BattleSession> battle_; // on the page Replay it is the one of the replay
     int lastUpdate_ = 0;
     BattleView view_;
-    std::optional<RoomChoice> modChoice_; // in the dialog, until it is sent
-    uint32_t setModsTag_ = 0;
 
     // Its chat
     Chat chat_;
-    bool isLogOpen_ = false;
     int chatTeam_ = 0;
     nlohmann::json lastChats_[3]; // the last message of each channel, or null before the first answer
     nlohmann::json lastWhisper_;
@@ -167,6 +161,7 @@ private:
     void closeDialog() { dialog_.reset(); }
     void toggleBible();
     void toggleSettings();
+    void goBackFromSettings();
     bool canGoBack() const;
     void goBack();
     void setServer(const std::string& profile);
@@ -192,9 +187,6 @@ private:
     void enterSetup(const RoomSetup& setup);
     void applySetup();
     bool hasMod(const std::string& id) const;
-    std::vector<ModeInfo> menuModes() const;
-    void chooseMenuMode(const std::string& mode, bool isShown);
-    bool isInMenuAtFirst(const std::string& mode) const;
     const ModeInfo* modeInfo(const std::string& mode) const;
     std::string baseOf(const std::string& mode) const;
     Rules roomRules() const { return Rules::forMode(roomMode_).with(setup_.rules); }
@@ -226,26 +218,35 @@ private:
     void drawFrame();
     void drawBackdrop(const std::string& name, float alpha = 1);
     void drawTopBar();
-    void drawBottomBar();
-    void drawVolume();
+    /** One of the buttons at the right end of the upper bar, from the right. */
+    bool barTool(const std::string& id, const std::string& icon, bool isOn = false, const char* sound = "click");
+    float barRight_ = 0, hintLeft_ = 0; // the free part of that bar
+    /** How high the page is, which depends on what stands below it. */
+    float stageH() const;
+    Rect dialogBox(float w, float h) const { return {(STAGE_W - w) / 2, (stageH() - h) / 2, w, h}; }
     void drawDialog();
     void drawStatus();
     void drawHints();
-    void drawKey(uint32_t key, float x, uint32_t ink);
+    void drawKey(uint32_t key, float x, float y, uint32_t ink);
     std::string pageTitle() const;
     /** The button that starts what the page is for, also with START. */
-    bool mainAction(const std::string& id, const Rect& box, const std::string& label, bool isEnabled = true, float size = 60);
+    bool mainAction(const std::string& id, const Rect& box, const std::string& label, bool isEnabled = true, float size = 40);
 
     // screen_start.cpp
     void drawHome();
     void drawMenu();
-    void drawModeCard(const ModeInfo& mode, const Rect& box);
+    void drawModeCard(const ModeInfo& mode, const Rect& box, float nearness);
+    int menuIndex_ = 0;    // the mode in the middle
+    float menuAt_ = 0;     // the same on its way, in cards
+    float dragX_ = 0, dragAt_ = 0; // where the finger came down, and what was in the middle then
+    bool isDraggingMenu_ = false;
     void drawPasswordForm(const std::string& caption, const std::string& action, std::string& value, int maxLength, const std::function<void()>& submit);
     void drawSettings();
     void drawCredits();
     void drawLanguagePicker();
     void drawDeleteAccount();
-    Ui::State settingsAction(const std::string& id, const Rect& box, const std::string& label);
+    void drawVolume(const Rect& row);
+    Page settingsFrom_ = Page::Home;
     void submitName();
     void startGame();
     std::string nameDraft_, passwordDraft_, roomNameDraft_;
@@ -257,18 +258,15 @@ private:
     void drawMatching();
     void drawTraining();
     void drawLobby();
-    void drawRoomButtons(bool isInLobby, std::optional<int> tiebreak, const std::function<void(std::optional<int>)>& select);
     bool drawTiebreakButton(const Rect& box, std::optional<int> value, bool isEnabled);
     void openTiebreakPicker(std::optional<int> value, std::function<void(std::optional<int>)> select);
-    void openCountPicker();
     void openKickDialog(const RoomUser& user);
-    void openLockDialog();
-    void drawUsers();
-    void drawChatBar();
+    void drawUsers(const Rect& box);
     void drawCrossingMessages();
-    void drawChatLog();
+    void openChat();
+    void drawChatPanel();
     RichLine chatLine(const Chat::Message& message) const;
-    void drawChatText(const std::vector<RichLine>& lines, const Rect& box, float size, float lineHeight, const Chat::Message& message);
+    void drawChatText(const std::vector<RichLine>& lines, const Rect& box, float size, float lineHeight);
     void writeMessage();
     void startTraining();
     int trainingPlayers() const;
@@ -282,37 +280,22 @@ private:
     std::string bibleNote(const std::string& key) const;
     std::string colorElements(std::string text) const;
     std::vector<std::string> bibleRate(const ItemDefinition& item) const;
-    /** A text that becomes smaller until it is no taller than its box. */
-    void drawBlock(const std::string& markup, const Rect& box, float size, float lineHeight);
-    void drawNote(const std::string& markup, const Rect& box, float lineHeight = 28);
+    /** A note as high as its text. Returns that height. */
+    float drawNote(const std::string& markup, float x, float y, float w, float size = 17);
+    void selectBiblePage(int index);
+    void drawBiblePages(const std::vector<std::string>& pages);
+    bool areBiblePagesOpen_ = false;
+    std::vector<std::string> biblePages() const;
     void drawBibleElements();
     void drawBibleCurses();
     void drawBibleCards(const std::string& category);
     void drawBibleGuardians();
-    void drawBiblePreview(const ItemDefinition& item);
+    /** What stands beside the pictures: the chosen card, and the notes of the page. */
+    void drawBibleSide(const ItemDefinition* item, const std::vector<const char*>& notes);
     void drawBibleTile(const std::string& id, float x, float y, const ItemDefinition& item);
     int bibleItem_ = 0; // the card that is explained, or 0
     std::string bibleGuardian_;
-
-    // screen_mods.cpp
-    void openModsDialog();
-    void drawModsDialog();
-    std::vector<const ModInfo*> roomMods() const { return mods_->listedFor(roomMode_); }
-    struct ModLook { uint32_t ground, ink; };
-    ModLook modLook(int index) const;
-    std::string modText(const ModInfo& mod, const std::string& key, const std::string& fallback) const;
-    /**
-     * A switch and what it is about, in a box with room for settings below that. `options` draws them from the place that it gets.
-     * Returns the height of the box, and whether the switch was pressed.
-     */
-    std::pair<float, bool> drawChoice(const std::string& id, const Rect& place, const std::string& name, const std::string& about, bool isOn, bool isEnabled, const ModLook& look,
-        float optionsHeight, const std::function<void(float)>& options);
-    /** One setting of a mod. Returns its new value, or nothing. */
-    std::optional<nlohmann::json> drawSetting(const std::string& id, const Rect& row, const std::string& name, const ModInfo& mod, const ModSetting& setting, const nlohmann::json& value,
-        bool isFixed, const ModLook& look);
-    float settingHeight(const std::string& name) const;
-    float drawMenuModes(float y);
-    float modsHeight_ = 0; // of the list in the dialog, in the last frame
+    float bibleSideH_ = 0;
 
     // screen_lists.cpp: open rooms and replays
     void drawRooms();
