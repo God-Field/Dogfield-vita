@@ -32,7 +32,7 @@ It needs [HENkaku or h-encore](https://vita.hacks.guide).
 
 1. Copy `build/vita/godfield-vita.vpk` over with VitaShell and install it.
 2. Run `scripts/server.sh` on the PC. In the app choose Custom Server and enter `http://<address of the PC>:8787`.
-3. For later builds, install the [vitacompanion](https://github.com/devnoname120/vitacompanion) plugin. `scripts/deploy.sh <address of the Vita>` then sends the new program and starts it, and `--all` sends the assets too. `scripts/deploy.sh <address of the Vita> --log` shows the log of the app.
+3. For later builds, install the [vitacompanion](https://github.com/devnoname120/vitacompanion) plugin: both of its files, each with its line in `ur0:tai/config.txt`, then restart. `scripts/deploy.sh <address of the Vita>` then sends the new program and starts it, and `--all` sends the assets too. `scripts/deploy.sh <address of the Vita> --log` shows the log of the app.
 
 With WSL the Vita only reaches the server when WSL uses mirrored networking or Windows forwards port 8787.
 
