@@ -8,7 +8,7 @@ The app is a client, like the one for the 3DS: which mods are on is up to the se
 
 The branch `desktop-ui` has the earlier version, in the look of the desktop web client and with the choice of mods.
 
-It was tested on the PC and in Vita3K. On the official server that was a lobby and a Training battle from the PC version. On a console only an earlier build ran so far.
+It was tested on the PC and in Vita3K. On a real console it signed in to the official server and played part of a Training battle at 60 frames a second. Sleep during a battle and online play against people are not tested there yet.
 
 ## Start
 
