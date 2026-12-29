@@ -17,7 +17,7 @@ def pages():
     with Game(server.url, language=language) as g:
         shot = shooter(g)
         shot('home')
-        g.tap('settings'), shot('settings'), g.tap('language'), shot('language'), g.key('circle'), g.tap('credits'), shot('credits'), g.key('circle'), g.key('circle')
+        g.tap('settings'), shot('settings'), g.tap('language'), shot('language'), g.key('circle'), g.tap('credits'), shot('credits'), g.key('circle'), g.tap('controls'), shot('controls'), g.key('circle'), g.key('circle')
         g.tap('enter'), g.until('/page', 'menu'), g.do('wait 500'), shot('menu')
         for i in range(1, len(g.state()['menu'])): g.key('r'), shot(f'menu{i}')
         g.key('select')

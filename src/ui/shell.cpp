@@ -30,6 +30,7 @@ void App::drawFrame() {
             case Page::Menu: drawMenu(); break;
             case Page::Settings: drawSettings(); break;
             case Page::Credits: drawCredits(); break;
+            case Page::Controls: drawControls(); break;
             case Page::Duel: drawDuel(); break;
             case Page::Room: drawRoom(); break;
             case Page::Rooms: drawRooms(); break;
@@ -75,6 +76,7 @@ std::string App::pageTitle() const {
         case Page::Menu: return config_.playerName;
         case Page::Settings: return i18n_.settings("settings");
         case Page::Credits: return own("credits");
+        case Page::Controls: return own("controls");
         case Page::Duel: return i18n_.modeName(createdMode_);
         case Page::Rooms: return i18n_.modeName("open-melee");
         case Page::Room: case Page::Replay: return i18n_.modeName(roomMode_);
@@ -214,8 +216,7 @@ void App::drawHints() {
 }
 
 /** The face of a button of the console, in a bar. */
-void App::drawKey(uint32_t key, float x, float y, uint32_t ink) {
-    const uint32_t ground = rgb(0, 84);
+void App::drawKey(uint32_t key, float x, float y, uint32_t ink, uint32_t ground) {
     const bool isCircle = key == KEY_CONFIRM ? in_.isCircleConfirm : key == KEY_CANCEL && !in_.isCircleConfirm;
     const bool isCross = !isCircle && (key == KEY_CONFIRM || key == KEY_CANCEL);
     const char* name = key == KEY_START ? "START" : key == KEY_SELECT ? "SELECT" : key == KEY_L ? "L" : key == KEY_R ? "R" : nullptr;

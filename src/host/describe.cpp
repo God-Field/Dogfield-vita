@@ -4,7 +4,7 @@ namespace gf {
 
 /** What goes on, for the tests on the PC. */
 nlohmann::json App::describe() const {
-    static const char* const pages[] = {"home", "menu", "settings", "credits", "duel", "room", "rooms", "replays", "replay"};
+    static const char* const pages[] = {"home", "menu", "settings", "credits", "duel", "room", "rooms", "replays", "replay", "controls"};
     nlohmann::json all = {{"page", pages[static_cast<int>(page_)]}, {"dialog", dialog_ ? dialog_->name : ""}, {"isBibleOpen", isBibleOpen_}, {"status", status_}, {"focus", ui_.focused()},
         {"isByKeys", ui_.isByKeys()}, {"keyboard", keyboard_.isOpen()}, {"mode", roomMode_}, {"room", roomId_}, {"isRoomKnown", isRoomKnown_}, {"users", room_.users.size()}, {"entries", room_.entries.size()},
         {"mods", setup_.mods}, {"serverMods", mods_->ids}, {"isSignedIn", hasSignedIn_}, {"userId", net_.userId()}, {"rooms", openRooms_.size()}, {"replays", replays_.size()}, {"log", nlohmann::json::array()}};

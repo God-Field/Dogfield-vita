@@ -292,8 +292,8 @@ void App::drawVolume(const Rect& row) {
 
 void App::drawSettings() {
     c.rect({0, 0, STAGE_W, stageH()}, ui_.theme.cream);
-    const float left = 110, w = STAGE_W - 2 * left, h = 66, gap = 14;
-    ui_.beginScroll("settings", {0, 0, STAGE_W, stageH()}, 40 + 5 * h + 4 * gap);
+    const float left = 110, w = STAGE_W - 2 * left, h = 62, gap = 10;
+    ui_.beginScroll("settings", {0, 0, STAGE_W, stageH()}, 40 + 6 * h + 5 * gap);
     float y = 20;
     const auto row = [&](const std::string& id, const std::string& icon, const std::string& label, const std::string& value, uint32_t ink) {
         const Rect box{left, y, w, h};
@@ -304,7 +304,14 @@ void App::drawSettings() {
         return ui_.button(id, box, options, [&] {
             c.round(box, 16, ui_.theme.mint);
             c.border(box, 16, 2, ink == ui_.theme.brand ? ui_.theme.leaf : ink);
-            kit_.icon(icon, {box.x + 20, box.cy() - 19, 38, 38}, ink);
+            if (!icon.empty()) kit_.icon(icon, {box.x + 20, box.cy() - 19, 38, 38}, ink);
+            else { // the console
+                const float x = box.x + 18, y = box.cy();
+                c.round({x, y - 11, 42, 22}, 11, ink);
+                c.round({x + 12, y - 8, 18, 16}, 2, ui_.theme.mint);
+                c.circle(x + 6.5f, y, 2.5f, ui_.theme.mint);
+                c.circle(x + 35.5f, y, 2.5f, ui_.theme.mint);
+            }
             c.fit(label, {box.x + 84, box.y, value.empty() ? w - 130 : 330, h}, {27, ink, true, Align::Left});
             c.fit(value, {box.x + 420, box.y, w - 476, h}, {26, ink, false, Align::Right});
             c.shape({{box.right() - 34, box.cy() - 9}, {box.right() - 22, box.cy()}, {box.right() - 34, box.cy() + 9}}, ink);
@@ -313,6 +320,7 @@ void App::drawSettings() {
     if (row("language", "language", i18n_.settings("language"), i18n_.langName(config_.language), ui_.theme.brand)) later([this] { openDialog({"language", [this] { drawLanguagePicker(); }}); });
     drawVolume({left, y, w, h});
     y += h + gap;
+    if (row("controls", "", own("controls"), "", ui_.theme.brand)) later([this] { show(Page::Controls); });
     if (row("credits", "star", own("credits"), "", ui_.theme.brand)) later([this] { show(Page::Credits); });
     if (row("privacy", "lock", i18n_.settings("privacyPolicy"), "", ui_.theme.brand)) openWebPage("https://godfield.net/privacy");
     if (row("delete", "close", i18n_.settings("deleteAccount"), "", color::red)) later([this] { openDialog({"delete", [this] { drawDeleteAccount(); }}); });
@@ -351,6 +359,66 @@ void App::drawDeleteAccount() {
         isWaiting_ = true;
         net_.deleteAccountAsync();
     });
+}
+
+void App::drawControls() {
+    // Those that move and scroll have several faces and no key of their own.
+    enum Special : uint32_t { PAD = 1u << 30, LEFT_STICK, RIGHT_STICK };
+    struct Line { std::vector<uint32_t> keys; std::string text; };
+    struct Section { std::string title; std::vector<Line> lines; };
+    std::vector<Section> columns[2];
+    columns[0] = {
+        {own("everywhere"), {{{PAD, LEFT_STICK}, own("move")}, {{KEY_CONFIRM}, own("press")}, {{KEY_CANCEL}, own("back")}, {{RIGHT_STICK}, own("scroll")}, {{KEY_START}, own("mainButton")}, {{KEY_SELECT}, i18n_.reference("reference")}}},
+        {own("menu"), {{{KEY_L, KEY_R}, own("modes")}}},
+        {i18n_.reference("reference"), {{{KEY_L, KEY_R}, own("turnPage")}}}};
+    columns[1] = {
+        {own("battle"), {{{KEY_CONFIRM}, own("chooseCards")}, {{KEY_SQUARE}, own("act")}, {{KEY_L, KEY_R}, own("changeTarget")}, {{KEY_TRIANGLE}, i18n_.game("usedMiracles")}, {{KEY_CANCEL}, own("takeBack")}}},
+        {i18n_.modeName("private"), {{{KEY_TRIANGLE}, i18n_.privateRoom("chat")}, {{KEY_SQUARE}, i18n_.privateRoom("chatLog")}}}};
+    // What only servers with these mods have
+    if (modeInfo("open-melee")) columns[0].push_back({i18n_.modeName("open-melee"), {{{KEY_TRIANGLE}, i18n_.text("mod:open-melee", "newRoom")}}});
+    if (hasReplays()) {
+        const std::string replays = i18n_.text("mod:replays", "replays");
+        columns[0][1].lines.push_back({{KEY_TRIANGLE}, replays});
+        columns[1].push_back({replays, {{{KEY_L, KEY_R}, own("turns")}, {{KEY_TRIANGLE}, own("playPause")}, {{KEY_SQUARE}, own("speed")}}});
+    }
+
+    c.rect({0, 0, STAGE_W, stageH()}, ui_.theme.cream);
+    constexpr float EDGE = 12, GAP = 8;
+    float h = 38; // of a line, so that the longer column fills the page at most
+    for (const auto& column : columns) {
+        float lines = 0;
+        for (const auto& section : column) lines += 1 + static_cast<float>(section.lines.size());
+        h = std::min(h, (stageH() - 2 * EDGE - GAP * static_cast<float>(column.size() - 1)) / lines);
+    }
+    const uint32_t ink = ui_.theme.brand, light = ui_.theme.mint;
+    const auto drawFace = [&](uint32_t key, float x, float y) {
+        if (key == PAD) {
+            c.round({x + 1, y - 4, 24, 8}, 3, ink);
+            c.round({x + 9, y - 12, 8, 24}, 3, ink);
+        } else if (key == LEFT_STICK || key == RIGHT_STICK) {
+            c.circle(x + 13, y, 13, ink);
+            c.border({x + 3, y - 10, 20, 20}, 10, 1.5f, light);
+            c.text(key == LEFT_STICK ? "L" : "R", {x, y - 11, 26, 22}, {13, light, true});
+        } else drawKey(key, x, y, light, ink);
+    };
+    for (int side = 0; side < 2; ++side) {
+        const float w = (STAGE_W - 3 * EDGE) / 2, x = EDGE + static_cast<float>(side) * (w + EDGE);
+        float y = EDGE;
+        for (const auto& section : columns[side]) {
+            const Rect box{x, y, w, h * (1 + static_cast<float>(section.lines.size()))};
+            c.round(box, 12, ui_.theme.mint);
+            c.round({x, y, w, h - 3}, {12, 12, 0, 0}, ink);
+            c.fit(section.title, {x + 14, y, w - 28, h - 3}, {20, light, true, Align::Left});
+            y += h;
+            for (const auto& line : section.lines) {
+                float at = x + 12;
+                for (const uint32_t key : line.keys) drawFace(key, at, y + h / 2 - 1), at += 30;
+                c.fit(line.text, {x + 86, y - 1, w - 98, h}, {20, color::text, false, Align::Left});
+                y += h;
+            }
+            y += GAP;
+        }
+    }
 }
 
 void App::drawCredits() {

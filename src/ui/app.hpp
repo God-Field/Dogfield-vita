@@ -21,7 +21,7 @@
 
 namespace gf {
 
-enum class Page { Home, Menu, Settings, Credits, Duel, Room, Rooms, Replays, Replay };
+enum class Page { Home, Menu, Settings, Credits, Duel, Room, Rooms, Replays, Replay, Controls };
 
 /** The pages are drawn in the pixels of the screen, between a bar with the title and one that tells what the buttons do. */
 inline constexpr float BAR = 48, FOOT = 32, CONTROLS = 56, STAGE_W = SCREEN_W;
@@ -227,7 +227,7 @@ private:
     void drawDialog();
     void drawStatus();
     void drawHints();
-    void drawKey(uint32_t key, float x, float y, uint32_t ink);
+    void drawKey(uint32_t key, float x, float y, uint32_t ink, uint32_t ground = rgb(0, 84));
     std::string pageTitle() const;
     /** The button that starts what the page is for, also with START. */
     bool mainAction(const std::string& id, const Rect& box, const std::string& label, bool isEnabled = true, float size = 40);
@@ -243,6 +243,8 @@ private:
     void drawPasswordForm(const std::string& caption, const std::string& action, std::string& value, int maxLength, const std::function<void()>& submit);
     void drawSettings();
     void drawCredits();
+    /** What every button does. The bars only have room for some of it. */
+    void drawControls();
     void drawLanguagePicker();
     void drawDeleteAccount();
     void drawVolume(const Rect& row);

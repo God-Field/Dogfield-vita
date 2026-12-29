@@ -250,7 +250,7 @@ void App::handleNetEvent(const NetEvent& ev) {
     } else if (ev.type == NetEventType::WatchSnapshot) {
         const nlohmann::json& doc = ev.data.is_object() ? ev.data : nlohmann::json::object();
         if (ev.watchSlot == 0) {
-            if (page_ == Page::Menu || page_ == Page::Settings || page_ == Page::Credits) {
+            if (page_ == Page::Menu || page_ == Page::Settings || page_ == Page::Credits || page_ == Page::Controls) {
                 for (const auto& [mode, count] : doc.items()) if (count.is_number_integer()) userCounts_[mode] = count.get<int>();
             } else if (page_ == Page::Room) handleRoomSnapshot(doc);
             else if (page_ == Page::Replay && !replayRoomId_.empty()) {
@@ -447,7 +447,7 @@ void App::goBack() {
             isRestoring_ = false;
             return show(Page::Home);
         case Page::Settings: return goBackFromSettings();
-        case Page::Credits: return show(Page::Settings);
+        case Page::Credits: case Page::Controls: return show(Page::Settings);
         case Page::Duel: case Page::Rooms: case Page::Replays: return enterMenu();
         case Page::Replay: return closeReplay();
         case Page::Room: break;
