@@ -23,14 +23,20 @@ The buttons are explained in the game, under Settings → Controls. If the offic
 
 ## Build
 
-On Linux (x86-64) or WSL:
+On Linux (x86-64) or WSL, without root:
 
 ```sh
-scripts/setup.sh   # once, about 3 GB
-scripts/build.sh   # makes build/vita/godfield-vita.vpk
+git clone https://github.com/God-Field/Dogfield-vita.git && cd Dogfield-vita
+scripts/setup.sh            # once: compilers, VitaSDK, libraries and Dogfield, about 3 GB
+scripts/build.sh            # makes build/vita/godfield-vita.vpk
+
+scripts/test.sh             # plays the game on the PC against real servers
+scripts/emulator.sh         # runs the build in Vita3K
+scripts/server.sh           # runs a Dogfield server to play on
+scripts/deploy.sh <Vita>    # sends the build to a Vita that has the vitacompanion plugin
 ```
 
-More is in [docs/DEVELOPING.md](docs/DEVELOPING.md).
+The pictures, sounds and texts of the game come from Dogfield during the build. [docs/DEVELOPING.md](docs/DEVELOPING.md) has more about the scripts and the code.
 
 ## Credits
 
