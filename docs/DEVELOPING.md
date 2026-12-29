@@ -1,8 +1,39 @@
-# From the 3DS to the Vita
+# Developing
+
+## Scripts
+
+`scripts/setup.sh` and `scripts/build.sh` need no root, and keep their tools in `~/.local/share/godfield-vita`.
+
+| Script | |
+| --- | --- |
+| `scripts/build.sh --assets` | Converts the pictures, sounds and texts again, after a change in `vendor/Dogfield` |
+| `scripts/test.sh` | Tests the game on the PC against real servers, by buttons and by touch. With `core` only the quick part |
+| `scripts/emulator.sh` | Runs the build in Vita3K |
+| `scripts/server.sh` | Runs a Dogfield server for the Vita to play on, at `http://<address of the PC>:8787`. With WSL that needs mirrored networking, or a port forwarded by Windows |
+| `scripts/deploy.sh <address of the Vita>` | Sends the new program to the console and starts it, with `--all` also the assets. `--log` shows the log of the app. It needs the [vitacompanion](https://github.com/devnoname120/vitacompanion) plugin: both of its files, each with its line in `ur0:tai/config.txt`, and a restart |
+| `. scripts/env.sh` | Puts all tools into the current shell |
+
+## Files
+
+| Folder | |
+| --- | --- |
+| `src/game` | Rules, cards, texts and battles. No Vita headers |
+| `src/net` | Servers, requests, live updates, settings. No Vita headers |
+| `src/ui` | Pages, focus, touch. `battle_view` is the battle, `shell` the bars |
+| `src/gfx`, `src/audio` | Drawing and sound mixer. No Vita headers |
+| `src/platform` | What only the Vita has: GPU, sound output, buttons, keyboard, power |
+| `src/host` | The same for the PC: draws into PNG files and obeys commands, for the tests |
+| `tests/ui` | `scenarios.py` plays whole battles and presses things at random (`monkey`), also while the server is gone (`outage`), `tour.py` takes pictures of all pages |
+| `tools/build_assets.py` | Turns Dogfield's files into `assets/` and `sce_sys/` |
+| `vendor/Dogfield` | The original, at the commit named in `scripts/setup.sh` |
+
+On the console, settings, accounts, replays and `log.txt` are in `ux0:data/godfield-vita/`. `accounts.json` has the keys to the accounts, so nobody should share it. Replays copied to `replays/` can be opened from the list of replays.
+
+The pictures, sounds and texts of the game are not in this repository. `tools/build_assets.py` takes them from Dogfield.
+
+## From the 3DS to the Vita
 
 The port started from the 3DS client, `Dogfield-3ds`, and has its `src/game`, `src/net` and `tests` up to commit `b286d1f`. Paths of that project are relative to its root.
-
-## Done
 
 | Part | From the 3DS | Here |
 | --- | --- | --- |
@@ -20,7 +51,7 @@ The port started from the 3DS client, `Dogfield-3ds`, and has its `src/game`, `s
 
 They are drawn in the pixels of the screen, 960x544, in the colours of the web client. The upper bar is 48 high, and the one with the buttons 32. In a battle that one is gone and its hints stand in the upper bar, see `App::stageH`.
 
-- What a finger presses is about 50 pixels high or more, and text about 20. The bubbles of the cards keep the 300x90 of the web client, which is a third larger here than in the first version (commit `0ccc039`), which had the look of the desktop client.
+- What a finger presses is about 50 pixels high or more, and text about 20. The bubbles of the cards keep the 300x90 of the web client, a third larger here than in the first version, which had the look of the desktop client (commit `0ccc039`).
 - The board of a battle keeps the places of the web client, 340x405 for each side, and is scaled to the room that is left. The hand is one row of cards up to 13, and two rows beyond that (`handLook`). Names stand in one, two or three columns.
 - Pictures of the game are only shown for what they mean there. The menu has icons of its own, in `MODE_ICONS` of `tools/build_assets.py`.
 - The app never sends `set-mods` nor settings. In the tests, `Web` in `tests/ui/game.py` does that for a room.
