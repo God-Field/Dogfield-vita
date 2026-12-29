@@ -243,8 +243,6 @@ private:
     void drawPasswordForm(const std::string& caption, const std::string& action, std::string& value, int maxLength, const std::function<void()>& submit);
     void drawSettings();
     void drawCredits();
-    /** What every button does. The bars only have room for some of it. */
-    void drawControls();
     void drawLanguagePicker();
     void drawDeleteAccount();
     void drawVolume(const Rect& row);
@@ -298,6 +296,12 @@ private:
     int bibleItem_ = 0; // the card that is explained, or 0
     std::string bibleGuardian_;
     float bibleSideH_ = 0;
+
+    // screen_controls.cpp: the console with what its buttons do
+    void drawControls();
+    /** A small picture of a page. Its pixels are those of the screen. */
+    void drawSmallPage(const std::string& page);
+    int controlsTab_ = 0;
 
     // screen_lists.cpp: open rooms and replays
     void drawRooms();

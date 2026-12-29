@@ -40,7 +40,7 @@ Settings, accounts and `log.txt` are in `ux0:data/godfield-vita/`.
 
 ## Buttons
 
-The same list is in the app, under Settings → Controls. Everything can also be touched. The bar under the page, or in a battle the upper one, shows what the buttons do at the moment.
+The same list is in the app, under Settings → Controls, with a drawing of the console for each kind of page. Everything can also be touched. The bar under the page, or in a battle the upper one, shows what the buttons do at the moment.
 
 | Button | |
 | --- | --- |
