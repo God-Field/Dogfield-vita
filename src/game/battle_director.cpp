@@ -258,6 +258,13 @@ void BattleSession::receive(const GameState& gs) {
     enqueueSnapshot(gs);
 }
 
+void BattleSession::catchUp(const GameState& gs) {
+    updateCount_ = gs.updateCount;
+    doomLimit_ = gs.tiebreakGF;
+    loadImmediate(gs);
+    soundQueue_.clear();
+}
+
 Fighter BattleSession::makeFighter(const PlayerStatus& player) const {
     Fighter fighter;
     fighter.id = player.id;

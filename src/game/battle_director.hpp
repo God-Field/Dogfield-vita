@@ -164,6 +164,8 @@ public:
     void correct(const GameState& gs);
 
     void receive(const GameState& gs);
+    /** Shows the battle as it stands now, without the moves that led there. */
+    void catchUp(const GameState& gs);
     void update(float dtMs);
 
     // Command interaction

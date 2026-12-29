@@ -299,6 +299,41 @@ def outage():
         return 'ok'
 
 
+def sleep():
+    """The console sleeps in the middle of the moves of others. Afterwards the battle stands as it is now, without showing how it came to that."""
+    now = lambda g: [(f['name'], f['hp'], f['mp'], f['cp'], f['isDead']) for f in g.state()['battle']['fighters']]
+    with Server([]) as server, Game(server.url, 'Ada') as a, Game(server.url, 'Bo') as b:
+        together(lambda: enter(a), lambda: enter(b))
+        join(a, 'nap'), join(b, 'nap'), a.until('/users', 2)
+        a.tap('team 0'), b.tap('team 0'), a.until('/entries', 2), a.do('wait 300')
+        a.tap('tiebreak', 'gf 0'), a.do('wait 400'), a.tap('start')
+        for g in (a, b): g.until('/battle/hasStarted', True, 15000)
+        a.do('speed 2'), b.do('speed 5')
+        naps = 0
+        end = time.time() + 60
+        while naps < 4 and time.time() < end:
+            if a.state()['battle']['isOver'] or b.state()['battle']['isOver']: break
+            if a.play_turn(False): continue
+            if not b.play_turn(False):
+                a.do('wait 50'), b.do('wait 100')
+                continue
+            # Ada misses a part of what Bo did, or all of it.
+            if naps % 2: a.until('/battle/isPlaying', True)
+            b.do('wait 2500')
+            a.do('sounds')
+            a.do('sleep 300')
+            if naps % 2: assert not a.state()['battle']['isPlaying'], a.state()['battle']
+            a.do('wait 700')
+            assert not a.state()['battle']['isPlaying'], a.state()['battle']
+            assert a.state()['battle']['isOwnTurn'] or b.state()['battle']['isOwnTurn'] or a.state()['battle']['isOver'], (a.state()['battle'], b.state()['battle'])
+            assert now(a) == now(b), (now(a), now(b))
+            naps += 1
+        assert naps >= 2, (naps, now(a), now(b), a.state()['battle']['isPlaying'])
+        a.do('speed 5')
+        together(lambda: a.play_battle(70, False), lambda: b.play_battle(70, False))
+        return f'{naps} naps'
+
+
 def monkey(seconds=45):
     """Presses whatever there is, on two consoles in the same rooms. Nothing may crash, and the pad may never be without a focus."""
     seed = int(os.environ.get('SEED', time.time()))
@@ -327,7 +362,7 @@ def monkey(seconds=45):
     return f'{count} steps on {len(pages)} pages, seed {seed}'
 
 
-ALL = [training_keys, training_touch, private, duel, melee, replays, cup, cards, gating, outage, monkey]
+ALL = [training_keys, training_touch, private, duel, melee, replays, cup, cards, gating, outage, sleep, monkey]
 if __name__ == '__main__':
     SHOTS.mkdir(parents=True, exist_ok=True)
     names = sys.argv[1:] or [test.__name__ for test in ALL]

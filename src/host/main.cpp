@@ -17,7 +17,7 @@
  *   key NAME[+NAME] [MS]   press buttons: up down left right cross circle triangle square l r start select
  *   tap ID | touch X Y [MS]   the middle of something that can be pressed, or a place on the screen of 960x544
  *   drag X Y X2 Y2 MS   stick Y MS   text WORDS   (for the next time that the keyboard opens)
- *   wait MS   until PATH VALUE MS   (a JSON pointer into `state`)   speed N
+ *   wait MS   until PATH VALUE MS   (a JSON pointer into `state`)   speed N   sleep MS
  *   bench FRAMES   how long the processor takes for one, without drawing the pixels
  *   state   areas   sounds   shot FILE   quit
  */
@@ -144,6 +144,13 @@ json run(Player& player, const std::string& name, std::istringstream& words) {
         } while (Clock::now() < end);
         const json state = player.app->describe();
         return {{"error", path + " is " + (state.contains(pointer) ? state[pointer].dump() : "not there") + " and not " + value}, {"status", state["status"]}};
+    }
+    if (name == "sleep") { // nothing happens here for a while, as when the console sleeps
+        float ms = 0;
+        words >> ms;
+        std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<int>(ms)));
+        player.app->reconnect();
+        return {{"ok", true}};
     }
     if (name == "speed") {
         words >> player.speed;

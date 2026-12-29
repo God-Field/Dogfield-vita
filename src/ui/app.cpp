@@ -302,7 +302,7 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
     const RoomState before = std::exchange(room_, std::move(next));
     isJoining_ = isRestoring_ = false;
     wasMember_ = true;
-    const bool isReloading = std::exchange(needsReload_, false);
+    const bool isReloading = std::exchange(needsReload_, false), hasMissed = std::exchange(hasMissed_, false);
     // Other news of the room can come before the battle does.
     if (room_.game.has_value() != wasInBattle_) isStarting_ = false;
     if (!room_.cupHub.empty()) { // a game of a tournament
@@ -338,7 +338,10 @@ void App::handleRoomSnapshot(const nlohmann::json& doc) {
     }
     if (game.updateCount != lastUpdate_) {
         lastUpdate_ = game.updateCount;
-        battle_->receive(game);
+        if (hasMissed) {
+            battle_->catchUp(game);
+            view_.reset();
+        } else battle_->receive(game);
     }
     // Between the games of a tournament, its own room is the one to return to.
     if (!isCupGame()) rememberRoom(battle_->self() && !battle_->isOver(), roomId_);
@@ -545,7 +548,7 @@ void App::openRoom(const std::string& mode, const std::string& roomId, bool isSa
     roomMode_ = createdMode_ = mode;
     roomId_ = roomId;
     isPrivate_ = baseOf(mode) == "private";
-    isJoining_ = isLeaving_ = wasMember_ = isRoomKnown_ = isStarting_ = wasInBattle_ = needsReload_ = hasAskedForMods_ = false;
+    isJoining_ = isLeaving_ = wasMember_ = isRoomKnown_ = isStarting_ = wasInBattle_ = needsReload_ = hasMissed_ = hasAskedForMods_ = false;
     roomTags_.clear();
     idleMs_ = queueMs_ = 0;
     room_ = RoomState{};
@@ -603,6 +606,17 @@ void App::rememberRoom(bool isIn, const std::string& roomId) {
         config_.lastRoomId.clear();
     }
     config_.save();
+}
+
+/** After the console slept: the old connections are dead, and the battle went on without it. */
+void App::reconnect() {
+    net_.restartWatches();
+    if (page_ != Page::Room) return;
+    hasMissed_ = true;
+    // What was still to be shown is old by now.
+    if (!battle_ || !battle_->isPlaying() || !room_.game) return;
+    battle_->catchUp(*room_.game);
+    view_.reset();
 }
 
 /** Asks for the room again, and starts the battle over from there. Until then the old one stays on the screen. */

@@ -64,8 +64,10 @@ void BattleView::draw(const Scene& scene, float height) {
     alertMs_ = std::max(0.0f, alertMs_ - ui_.dt());
     if (!scene.isReplay) useKeys();
     const bool hasTrade = battle_->tradeCard() && !scene.isReplay, hasHand = !battle_->hasStarted() || !battle_->hand().empty() || hasTrade;
+    // Without a hand its place stays empty, so that nothing moves for whoever only watches from now on. A replay may show nobody's at all.
+    const bool hasPlace = !scene.isReplay || battle_->self();
     const HandLook look = handLook(static_cast<int>(battle_->hand().size()), SCREEN_W - 16 - (hasTrade ? TILE + 14 : 0));
-    const Rect hand{8, height - look.height, SCREEN_W - 16, look.height}, gauge{8, (hasHand ? hand.y : height) - 7, hand.w, 7};
+    const Rect hand{8, height - look.height, SCREEN_W - 16, look.height}, gauge{8, (hasPlace ? hand.y : height) - 7, hand.w, 7};
     const Rect roster{SCREEN_W - ROSTER_W - 8, 6, ROSTER_W, gauge.y - 12};
     // The card that explains what has the focus stands under the names, or beside a hand of two rows that leaves room for it.
     const bool isBesideHand = look.rows > 1 && !hasTrade && hand.x + static_cast<float>(look.columns) * look.step < roster.x + 15;

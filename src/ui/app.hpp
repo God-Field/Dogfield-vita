@@ -38,7 +38,7 @@ public:
     void init();
     void frame(const InputState& input, float dtMs);
     /** After the console slept, when the connections are dead. */
-    void reconnect() { net_.restartWatches(); }
+    void reconnect();
     /** Keeps the screen on during a battle. */
     bool isBusy() const { return battle_ != nullptr; }
 
@@ -109,6 +109,7 @@ private:
     std::unordered_set<uint32_t> roomTags_; // what was asked of the server for this room
     bool isStarting_ = false, wasInBattle_ = false; // which a second press must not ask for again
     float startedMs_ = 0;
+    bool hasMissed_ = false;   // moves happened while the console slept, which nobody wants to wait for
     bool needsReload_ = false; // show the battle as the server knows it, whatever happened here
     float idleMs_ = 0, queueMs_ = 0;
     std::shared_ptr<BattleSession> battle_; // on the page Replay it is the one of the replay

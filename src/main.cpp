@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <atomic>
+#include <ctime>
 #include <memory>
+#include <utility>
 #include <psp2/apputil.h>
 #include <psp2/common_dialog.h>
 #include <psp2/kernel/processmgr.h>
@@ -66,10 +68,16 @@ int main() {
         uint64_t since = last, busy = 0, worst = 0;
         int frames = 0, slow = 0;
         std::string worstPage;
+        std::time_t seen = std::time(nullptr);
         // The game ends when the player closes it with the PS button, as everything on this console.
         while (true) {
             sceKernelCheckCallback(); // calls onPower
-            if (hasSlept.exchange(false)) app->reconnect();
+            // On the home screen the game stands still too, which no callback tells.
+            const std::time_t before = std::exchange(seen, std::time(nullptr));
+            if (hasSlept.exchange(false) || seen - before > 2) {
+                gf::logLine("Back after %lld s", static_cast<long long>(seen - before));
+                app->reconnect();
+            }
             const uint64_t now = sceKernelGetProcessTimeWide();
             const float dtMs = std::min(static_cast<float>(now - last) / 1000.0f, 100.0f);
             last = now;
