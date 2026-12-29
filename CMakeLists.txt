@@ -21,7 +21,7 @@ if(VITA)
     add_compile_options(-Wno-psabi) # everything here comes from one compiler
     target_compile_options(core PRIVATE -Wno-psabi)
     set(TITLE_ID GODF00001) # four letters and five digits; never change it, or the app is installed twice
-    set(APP_VERSION 00.01)
+    set(APP_VERSION 01.00)
 
     # Not from pkg-config: its -pthread links that library twice.
     target_link_libraries(core PUBLIC curl ssl crypto z zstd)
@@ -48,7 +48,7 @@ if(VITA)
     if(NOT FILES MATCHES "assets/gfx/manifest.json")
         message(FATAL_ERROR "There are no assets yet. Run scripts/build.sh, which makes them.")
     endif()
-    set(PACKED)
+    set(PACKED FILE ${CMAKE_SOURCE_DIR}/LICENSES.txt LICENSES.txt)
     foreach(FILE ${FILES})
         list(APPEND PACKED FILE ${CMAKE_SOURCE_DIR}/${FILE} ${FILE})
     endforeach()
