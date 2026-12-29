@@ -207,7 +207,7 @@ void Canvas::rectDown(const Rect& box, uint32_t top, uint32_t bottom) {
     if (box.w <= 0 || box.h <= 0) return;
     top = faded(top, state_.alpha), bottom = faded(bottom, state_.alpha);
     if (!(top >> 24) && !(bottom >> 24)) return;
-    if (state_.isMoving && top == bottom) return convex(outlineOf(box, {}), top);
+    if (state_.isMoving && top == bottom) return convex(outlineOf(box, {}, 1), top);
     const Rect r = snapped(box);
     const auto [x0, y0] = apply(r.x, r.y);
     const auto [x1, y1] = apply(r.right(), r.y);
@@ -216,22 +216,28 @@ void Canvas::rectDown(const Rect& box, uint32_t top, uint32_t bottom) {
     quad({{x0, y0, top}, {x1, y1, top}, {x2, y2, bottom}, {x3, y3, bottom}});
 }
 
+int Canvas::stepsOf(float radius) const {
+    const float pixels = radius * pixelScale();
+    return pixels <= 2 ? 2 : pixels <= 10 ? 4 : pixels <= 32 ? 8 : 16;
+}
+
 /** The same number of points for every box, so that two of them make a ring. Those of a sharp corner lie on each other. */
-Canvas::Outline Canvas::outlineOf(const Rect& box, const std::array<float, 4>& radii) const {
-    static constexpr int STEPS = 8;
+Canvas::Outline Canvas::outlineOf(const Rect& box, const std::array<float, 4>& radii, int steps) const {
+    static constexpr int FINEST = 16;
     static const auto turns = [] {
-        std::array<std::pair<float, float>, STEPS + 1> all;
-        for (int i = 0; i <= STEPS; ++i) all[static_cast<size_t>(i)] = {std::cos(PI / 2 * static_cast<float>(i) / STEPS), std::sin(PI / 2 * static_cast<float>(i) / STEPS)};
+        std::array<std::pair<float, float>, FINEST + 1> all;
+        for (int i = 0; i <= FINEST; ++i) all[static_cast<size_t>(i)] = {std::cos(PI / 2 * static_cast<float>(i) / FINEST), std::sin(PI / 2 * static_cast<float>(i) / FINEST)};
         return all;
     }();
     Outline points;
-    points.reserve(4 * (STEPS + 1));
+    points.reserve(4 * static_cast<size_t>(steps + 1));
     const float most = std::max(0.0f, std::min(box.w, box.h) / 2);
     for (int corner = 0; corner < 4; ++corner) {
         const float r = std::clamp(radii[static_cast<size_t>(corner)], 0.0f, most);
         const bool isRight = corner == 1 || corner == 2, isLow = corner >= 2;
         const float cx = isRight ? box.right() - r : box.x + r, cy = isLow ? box.bottom() - r : box.y + r;
-        for (const auto& [c, s] : turns) {
+        for (int step = 0; step <= FINEST; step += FINEST / steps) {
+            const auto& [c, s] = turns[static_cast<size_t>(step)];
             const float dx = corner == 0 ? -c : corner == 1 ? s : corner == 2 ? c : -s, dy = corner == 0 ? -s : corner == 1 ? -c : corner == 2 ? s : c;
             points.push_back(apply(cx + dx * r, cy + dy * r));
         }
@@ -239,33 +245,75 @@ Canvas::Outline Canvas::outlineOf(const Rect& box, const std::array<float, 4>& r
     return points;
 }
 
+/** Where a shape lies to the clip. Most are inside, and need no look at each of their pieces. */
+enum class Place { Inside, Across, Outside };
+static Place placeOf(const std::vector<std::pair<float, float>>& points, const Rect& clip) {
+    float left = 1e9f, top = 1e9f, right = -1e9f, bottom = -1e9f;
+    for (const auto& [x, y] : points) left = std::min(left, x), right = std::max(right, x), top = std::min(top, y), bottom = std::max(bottom, y);
+    if (right <= clip.x || left >= clip.right() || bottom <= clip.y || top >= clip.bottom()) return Place::Outside;
+    return left < clip.x || right > clip.right() || top < clip.y || bottom > clip.bottom() ? Place::Across : Place::Inside;
+}
+
 void Canvas::ring(const Outline& outer, const Outline& inner, uint32_t outerColor, uint32_t innerColor) {
-    for (size_t i = 0, count = outer.size(); i < count; ++i) {
-        const auto &a = outer[i], &b = outer[(i + 1) % count], &c = inner[(i + 1) % count], &d = inner[i];
+    const Place place = placeOf(outer, state_.clip); // which holds the inner one
+    if (place == Place::Outside) return;
+    const size_t count = outer.size();
+    gpu::ColorVertex* to = nullptr;
+    const size_t before = place == Place::Inside ? startColored(6 * count, to) : 0;
+    for (size_t i = 0; i < count; ++i) {
+        const size_t next = i + 1 == count ? 0 : i + 1;
+        const auto &a = outer[i], &b = outer[next], &c = inner[next], &d = inner[i];
         if (a == b && c == d) continue;
-        quad({{a.first, a.second, outerColor}, {b.first, b.second, outerColor}, {c.first, c.second, innerColor}, {d.first, d.second, innerColor}});
+        const gpu::ColorVertex corners[4] = {{a.first, a.second, outerColor}, {b.first, b.second, outerColor}, {c.first, c.second, innerColor}, {d.first, d.second, innerColor}};
+        if (place == Place::Across) quad(corners);
+        else for (const int corner : {0, 1, 2, 0, 2, 3}) *to++ = corners[corner];
     }
+    if (place == Place::Inside) colored_.resize(before + static_cast<size_t>(to - (colored_.data() + before)));
+}
+
+size_t Canvas::startColored(size_t count, gpu::ColorVertex*& to) {
+    if (!textured_.empty() || colored_.size() > 30000) flush();
+    const size_t before = colored_.size();
+    colored_.resize(before + count);
+    to = colored_.data() + before;
+    return before;
 }
 
 /** With an edge that fades over a pixel. The points are in pixels of the screen, clockwise. */
 void Canvas::convex(const Outline& all, uint32_t color) {
+    // A plain root, because hypot() is slow on the Vita.
+    const auto areApart = [](const auto& a, const auto& b) {
+        const float dx = a.first - b.first, dy = a.second - b.second;
+        return dx * dx + dy * dy > 0.0001f;
+    };
     Outline points;
-    for (const auto& p : all) if (points.empty() || std::hypot(p.first - points.back().first, p.second - points.back().second) > 0.01f) points.push_back(p);
-    while (points.size() > 1 && std::hypot(points[0].first - points.back().first, points[0].second - points.back().second) <= 0.01f) points.pop_back();
+    points.reserve(all.size());
+    for (const auto& p : all) if (points.empty() || areApart(p, points.back())) points.push_back(p);
+    while (points.size() > 1 && !areApart(points[0], points.back())) points.pop_back();
     const size_t count = points.size();
     if (count < 3) return;
+    const auto normal = [&](size_t from, size_t to) {
+        const float x = points[to].second - points[from].second, y = points[from].first - points[to].first, length = std::sqrt(x * x + y * y);
+        return std::pair{x / length, y / length};
+    };
     Outline outer(count), inner(count);
+    auto [x0, y0] = normal(count - 1, 0);
     for (size_t i = 0; i < count; ++i) {
-        const auto &a = points[(i + count - 1) % count], &b = points[i], &c = points[(i + 1) % count];
-        float x0 = b.second - a.second, y0 = a.first - b.first, x1 = c.second - b.second, y1 = b.first - c.first;
-        const float l0 = std::hypot(x0, y0), l1 = std::hypot(x1, y1);
-        x0 /= l0, y0 /= l0, x1 /= l1, y1 /= l1;
+        const auto [x1, y1] = normal(i, i + 1 == count ? 0 : i + 1);
+        const auto& b = points[i];
         const float spread = 0.5f / std::max(0.35f, 1 + x0 * x1 + y0 * y1); // half a pixel from both sides
         const float dx = (x0 + x1) * spread, dy = (y0 + y1) * spread;
         outer[i] = {b.first + dx, b.second + dy};
         inner[i] = {b.first - dx, b.second - dy};
+        x0 = x1, y0 = y1;
     }
-    for (size_t i = 2; i < count; ++i) emit({inner[0].first, inner[0].second, color}, {inner[i - 1].first, inner[i - 1].second, color}, {inner[i].first, inner[i].second, color});
+    const Place place = placeOf(outer, state_.clip);
+    if (place == Place::Outside) return;
+    if (place == Place::Inside) {
+        gpu::ColorVertex* to = nullptr;
+        startColored(3 * (count - 2), to);
+        for (size_t i = 2; i < count; ++i) for (const size_t corner : {size_t{0}, i - 1, i}) *to++ = {inner[corner].first, inner[corner].second, color};
+    } else for (size_t i = 2; i < count; ++i) emit({inner[0].first, inner[0].second, color}, {inner[i - 1].first, inner[i - 1].second, color}, {inner[i].first, inner[i].second, color});
     ring(outer, inner, color & 0xFFFFFF, color);
 }
 
@@ -277,7 +325,7 @@ void Canvas::round(const Rect& box, float radius, uint32_t color) {
 void Canvas::round(const Rect& box, const std::array<float, 4>& radii, uint32_t color) {
     color = faded(color, state_.alpha);
     if (box.w <= 0 || box.h <= 0 || !(color >> 24)) return;
-    convex(outlineOf(snapped(box), radii), color);
+    convex(outlineOf(snapped(box), radii, stepsOf(std::min(*std::max_element(radii.begin(), radii.end()), std::min(box.w, box.h) / 2))), color);
 }
 
 void Canvas::border(const Rect& box, float radius, float width, uint32_t color) {
@@ -291,9 +339,10 @@ void Canvas::border(const Rect& box, float radius, float width, uint32_t color) 
         return;
     }
     // Both edges are straight lines on whole pixels, and only the corners need smoothing; the ring does all of it.
+    const int steps = stepsOf(std::min(radius, std::min(box.w, box.h) / 2));
     const auto at = [&](float inset) {
         const float corner = std::max(0.0f, radius - inset);
-        return outlineOf(r.inset(inset), {corner, corner, corner, corner});
+        return outlineOf(r.inset(inset), {corner, corner, corner, corner}, steps);
     };
     const auto a = at(-half), b = at(half), c = at(std::max(half, width - half)), d = at(width + half);
     ring(a, b, color & 0xFFFFFF, color);
@@ -332,9 +381,10 @@ void Canvas::arc(float x, float y, float radius, float width, float from, float 
 
 void Canvas::glow(const Rect& box, float radius, float blur, uint32_t color) {
     color = faded(color, state_.alpha);
+    const int steps = stepsOf(radius + blur);
     const auto at = [&](float grow) {
         const float corner = radius + grow;
-        return outlineOf(box.inset(-grow), {corner, corner, corner, corner});
+        return outlineOf(box.inset(-grow), {corner, corner, corner, corner}, steps);
     };
     // Falls faster at first, like a shadow in CSS.
     const auto a = at(blur), b = at(blur * 0.4f), c = at(0);

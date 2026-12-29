@@ -1,5 +1,4 @@
 #include <algorithm>
-#include <cmath>
 #include "ui/app.hpp"
 
 // The console with a small page of the game on its screen, and lines from its buttons to what they do there.
@@ -19,18 +18,6 @@ void bend(Canvas& c, float x0, float y0, float x1, float x2, float y2, uint32_t 
     c.line(x1, y0, x1, y2, WIDTH, color);
     c.line(x1, y2, x2, y2, WIDTH, color);
     c.circle(x2, y2, 3.5f, color);
-}
-
-/** A box with half circles as its ends, finer than the usual round corners because these are large. */
-void capsule(Canvas& c, const Rect& box, uint32_t color) {
-    constexpr int STEPS = 40;
-    const float r = box.h / 2;
-    std::vector<std::pair<float, float>> points;
-    for (const bool isLeft : {false, true}) for (int i = 0; i <= STEPS; ++i) {
-        const float angle = 3.14159265f * (static_cast<float>(i) / STEPS + (isLeft ? 0.5f : -0.5f));
-        points.push_back({(isLeft ? box.x + r : box.right() - r) + std::cos(angle) * r, box.cy() + std::sin(angle) * r});
-    }
-    c.shape(points, color);
 }
 
 } // namespace
@@ -99,8 +86,8 @@ void App::drawControls() {
         c.round(box, 12, ink);
         c.text(key == KEY_L ? "L" : "R", {box.x, box.y, box.w, 18}, {15, light, true});
     });
-    capsule(c, BODY, ui_.theme.leaf);
-    capsule(c, BODY.inset(3), dark);
+    c.round(BODY, BODY.h / 2, ui_.theme.leaf);
+    c.round(BODY.inset(3), BODY.h / 2 - 3, dark);
     c.round(DISPLAY.inset(-5), 8, color::ink);
     {
         Canvas::Saved saved(c);

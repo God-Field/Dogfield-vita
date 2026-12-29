@@ -153,9 +153,13 @@ private:
     Rect snapped(const Rect& box) const;
     float pixelScale() const;
     using Outline = std::vector<std::pair<float, float>>;
-    Outline outlineOf(const Rect& box, const std::array<float, 4>& radii) const;
+    /** How finely a corner of this radius has to be drawn, to be less than a fifth of a pixel wrong. */
+    int stepsOf(float radius) const;
+    Outline outlineOf(const Rect& box, const std::array<float, 4>& radii, int steps) const;
     void ring(const Outline& outer, const Outline& inner, uint32_t outerColor, uint32_t innerColor);
     void convex(const Outline& points, uint32_t color);
+    /** Makes room for this many corners of triangles, and returns how many there were. */
+    size_t startColored(size_t count, gpu::ColorVertex*& to);
     bool picture(const std::string& key, const Rect& box, uint32_t tint, bool isCover);
     /** Draws letters from the left end of the baseline. */
     void letters(std::string_view text, float x, float baseline, float size, bool isBold, uint32_t color);
